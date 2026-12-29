@@ -59,9 +59,11 @@ export function runCommand(command, { folder, signal, seconds = 120 }) {
   return new Promise((resolve, reject) => {
     const windows = process.platform === 'win32';
     const child = windows
-      ? spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-OutputFormat', 'Text', '-EncodedCommand',
-        Buffer.from(`$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $global:LASTEXITCODE=0\n${command}\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }; exit $LASTEXITCODE`, 'utf16le').toString('base64')],
-      { cwd: folder, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+      // The command travels in a variable, so nothing needs quoting. -EncodedCommand would turn error messages into XML.
+      ? spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '$c=$env:HARNESS_COMMAND; $env:HARNESS_COMMAND=$null; . ([scriptblock]::Create($c))'], {
+        cwd: folder, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, HARNESS_COMMAND: `$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $global:LASTEXITCODE=0\n${command}\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }; exit $LASTEXITCODE` },
+      })
       : spawn('/bin/sh', ['-c', command], { cwd: folder, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     let why = '';

@@ -10,6 +10,7 @@ import { TOOLS, problem, diff } from './tools.js';
 export const PROVIDERS = [
   { id: 'claude', name: 'Claude', type: 'anthropic', needsKey: true, keyPage: 'https://platform.claude.com/settings/keys' },
   { id: 'ollama', name: 'Ollama', type: 'ollama', baseURL: 'http://127.0.0.1:11434', editable: true },
+  { id: 'ollamacloud', name: 'Ollama Cloud', type: 'ollama', cloud: true, baseURL: 'https://ollama.com', needsKey: true, keyPage: 'https://ollama.com/settings/keys' },
   { id: 'nanogpt', name: 'NanoGPT', type: 'openai', baseURL: 'https://api.nano-gpt.com/api/v1', needsKey: true, keyPage: 'https://nano-gpt.com/api' },
   { id: 'openai', name: 'OpenAI', type: 'openai', baseURL: 'https://api.openai.com/v1', needsKey: true, keyPage: 'https://platform.openai.com/api-keys' },
   { id: 'openrouter', name: 'OpenRouter', type: 'openai', baseURL: 'https://openrouter.ai/api/v1', needsKey: true, keyPage: 'https://openrouter.ai/keys' },

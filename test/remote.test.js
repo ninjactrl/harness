@@ -1,0 +1,166 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { promises as fs } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { Harness } from '../src/core/harness.js';
+import { Remote, phoneCalls } from '../src/core/remote.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const lock = { available: () => true, encrypt: (s) => Buffer.from(s).toString('base64'), decrypt: (s) => Buffer.from(s, 'base64').toString() };
+const HOST = 'harness.example.com';
+
+async function setup(t, fail) {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'phone-'));
+  const log = path.join(dataDir, 'log');
+  const harness = new Harness({ dataDir, lock });
+  await harness.start();
+  const options = { dataDir, lock, uiDir: path.join(here, '..', 'src', 'ui'), calls: phoneCalls(harness), program: { file: process.execPath, args: [path.join(here, 'fake-tunnel.mjs')], env: { FAKE_LOG: log, FAKE_FAIL: fail ?? '' } } };
+  const remote = new Remote(options);
+  await remote.start();
+  t.after(() => remote.stop());
+  const asked = async () => (await fs.readFile(log, 'utf8')).trim().split('\n').map((l) => JSON.parse(l));
+  return { harness, remote, dataDir, asked, options };
+}
+const until = async (fn, seconds = 5) => { for (let i = 0; i < seconds * 20; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 50)); } assert.fail('waited too long'); };
+
+/** Links, connects, and returns a way to visit as Cloudflare would. */
+async function online(t) {
+  const all = await setup(t);
+  await all.remote.link('harness');
+  await until(() => all.remote.state().status === 'on');
+  const port = async () => /:(\d+)$/.exec((await all.asked()).findLast((a) => a.args.includes('run')).args[2])[1];
+  const visit = async (url, { body, headers = {}, method = body === undefined ? 'GET' : 'POST' } = {}) => {
+    const p = await port();
+    return new Promise((resolve, reject) => {
+      const req = http.request({ host: '127.0.0.1', port: p, path: url, method, headers: { host: HOST, ...(method === 'POST' && { origin: `https://${HOST}`, 'content-type': 'application/json' }), ...headers } }, async (res) => {
+        if (res.headers['content-type']?.includes('event-stream')) return resolve({ res });
+        let text = '';
+        for await (const c of res) text += c;
+        resolve({ status: res.statusCode, headers: res.headers, text, json: () => JSON.parse(text) });
+      });
+      req.on('error', reject);
+      req.end(body === undefined ? undefined : JSON.stringify(body));
+    });
+  };
+  const join = async () => (await visit('/api/pair', { body: { secret: all.remote.pair().split('#')[1] } })).headers['set-cookie'][0].split(';')[0];
+  const as = (cookie) => (name, ...args) => visit('/api/call', { body: { name, args }, headers: { cookie } });
+  return { ...all, visit, join, as };
+}
+
+test('linking makes a tunnel and an address, and keeps the secrets locked', async (t) => {
+  const { remote, asked, dataDir } = await online(t);
+  assert.equal(remote.state().url, `https://${HOST}`);
+  const did = await asked();
+  assert.deepEqual(did.map((d) => d.args[0]), ['login', 'create', 'route', '--no-autoupdate']);
+  assert.match(did[3].credentials, /tunnel-secret/);
+  const saved = await fs.readFile(path.join(dataDir, 'phone', 'phone.json'), 'utf8');
+  assert.doesNotMatch(saved, /tunnel-secret|CERT/);
+  assert.deepEqual((await fs.readdir(path.join(dataDir, 'phone'))), ['phone.json']);
+  assert.doesNotMatch(JSON.stringify(remote.state()), new RegExp(lock.encrypt('CERT')));
+});
+
+test('a stranger gets the page and nothing else', async (t) => {
+  const { visit, remote } = await online(t);
+  assert.equal((await visit('/')).status, 200);
+  assert.equal((await visit('/api/events')).status, 401);
+  assert.equal((await visit('/api/call', { body: { name: 'state' } })).status, 401);
+  assert.equal((await visit('/api/call', { body: { name: 'state' }, headers: { cookie: '__Host-harness=guess' } })).status, 401);
+  for (const p of ['/../main.js', '/%2e%2e/main.js', '/remote.js/../../core/remote.js', '/constructor']) assert.equal((await visit(p)).status, 404, p);
+  assert.equal((await visit('/', { headers: { host: '127.0.0.1' } })).status, 421);
+  remote.pair();
+  assert.equal((await visit('/api/pair', { body: { secret: 'guess' } })).status, 403);
+  assert.equal(remote.state().devices.length, 0);
+});
+
+test('a code adds one phone, once, and other websites can\'t use that phone', async (t) => {
+  const { visit, remote, as } = await online(t);
+  const secret = remote.pair().split('#')[1];
+  const joined = await visit('/api/pair', { body: { secret }, headers: { 'user-agent': 'Mozilla/5.0 (iPhone; CPU)' } });
+  const set = joined.headers['set-cookie'][0];
+  for (const w of [/^__Host-/, /Secure/, /HttpOnly/, /SameSite=Strict/]) assert.match(set, w);
+  assert.equal((await visit('/api/pair', { body: { secret } })).status, 403);
+  assert.equal(remote.state().devices[0].name, 'iPhone');
+  const cookie = set.split(';')[0];
+  assert.equal((await as(cookie)('state')).json().value.remote, true);
+  const body = { name: 'state' };
+  assert.equal((await visit('/api/call', { body, headers: { cookie, origin: 'https://evil.example' } })).status, 403);
+  assert.equal((await visit('/api/call', { body, headers: { cookie, 'content-type': 'text/plain' } })).status, 403);
+});
+
+test('a phone can chat but can\'t reach keys, new folders or full access', async (t) => {
+  const { harness, dataDir, join, as } = await online(t);
+  await harness.setKey('nanogpt', 'nk-secret');
+  const call = as(await join());
+  assert.doesNotMatch((await call('state')).text, /nk-secret|bmstc2VjcmV0|baseURL|pluginFolder/);
+  for (const name of ['setKey', 'setUrl', 'addProvider', 'openPlugins', 'pickFolder', 'phonePair', 'phoneOn', 'constructor', '__proto__']) assert.match((await call(name, 'nanogpt', 'x')).json().error, /only be done at the computer/, name);
+  assert.match((await call('createChat', { folder: dataDir })).json().error, /on the computer first/);
+  assert.match((await call('set', { mode: 'full' })).json().error, /Full access/);
+  const { value: id } = (await call('createChat', {})).json();
+  assert.match((await call('send', id, 'hi', { model: { provider: 'x', id: 'y' }, mode: 'full' })).json().error, /Full access/);
+  assert.match((await call('setMode', id, 'full')).json().error, /Full access/);
+  await harness.createChat({ folder: dataDir });
+  assert.ok((await call('createChat', { folder: dataDir })).json().value);
+  await call('set', { mode: 'readonly' });
+  assert.equal(harness.state().settings.mode, 'readonly');
+});
+
+test('events reach a linked phone, and removing it cuts it off', async (t) => {
+  const { remote, visit, join, as } = await online(t);
+  const cookie = await join();
+  const { res } = await visit('/api/events', { headers: { cookie } });
+  let got = '';
+  res.setEncoding('utf8').on('data', (d) => { got += d; });
+  const over = new Promise((r) => { res.once('end', r); });
+  remote.send({ type: 'text', text: 'hello' });
+  await until(() => got.includes('"hello"'));
+  await remote.removeDevice(remote.state().devices[0].id);
+  await over;
+  assert.equal((await as(cookie)('state')).status, 401);
+});
+
+test('phones stay linked after a restart, and unlinking deletes the tunnel', async (t) => {
+  const { remote, join, asked, options } = await online(t);
+  await join();
+  remote.stop();
+  const again = new Remote(options);
+  t.after(() => again.stop());
+  await again.start();
+  await until(() => again.state().status === 'on');
+  assert.equal(again.state().devices.length, 1);
+  await again.setOn(false);
+  assert.equal(again.state().status, 'off');
+  assert.match(await again.unlink(), /DNS/);
+  assert.deepEqual((await asked()).at(-1).args.slice(0, 2), ['delete', '-f']);
+  assert.equal(again.state().linked, false);
+});
+
+test('a taken address is explained and nothing is left behind; a sign-in can be cancelled', async (t) => {
+  const { remote, asked, dataDir } = await setup(t, 'route');
+  await assert.rejects(remote.link('bad name!'), /letters, numbers/);
+  await remote.link('harness');
+  assert.match(remote.state().error, /already used on your domain/);
+  assert.equal((await asked()).at(-1).args[0], 'delete');
+  assert.deepEqual((await fs.readdir(path.join(dataDir, 'phone'))).filter((f) => f.startsWith('link-')), []);
+  const other = await setup(t, 'login');
+  const linking = other.remote.link('harness');
+  await until(() => other.remote.state().loginUrl);
+  assert.equal(other.remote.state().loginUrl, 'https://dash.cloudflare.com/argotunnel?x=1');
+  other.remote.cancel();
+  await linking;
+  assert.deepEqual([other.remote.state().status, other.remote.state().error], ['off', null]);
+});
+
+test('Cloudflare\'s real program downloads, matches its fingerprint and offers a sign-in page', { skip: !(process.env.REAL_TUNNEL && process.platform === 'win32') }, async (t) => {
+  const { options } = await setup(t);
+  const remote = new Remote({ ...options, program: null });
+  await remote.start();
+  const linking = remote.link('harness');
+  await until(() => remote.state().loginUrl || remote.state().error, 60);
+  assert.match(remote.state().loginUrl ?? remote.state().error, /^https:\/\/dash\.cloudflare\.com\//);
+  remote.cancel();
+  await linking;
+  assert.equal(remote.state().status, 'off');
+});

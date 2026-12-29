@@ -1,0 +1,353 @@
+// Phone access: a small web server on this computer, and a Cloudflare tunnel that gives it an address.
+import { spawn } from 'node:child_process';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+
+/** Cloudflare's own tunnel program, fetched the first time it is needed and checked against this fingerprint. */
+const TUNNEL = {
+  url: 'https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-windows-amd64.exe',
+  sha256: '6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264',
+};
+const PAGES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/remote.js': ['remote.js', 'text/javascript'], '/markdown.js': ['markdown.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/logo.png': ['logo.png', 'image/png'] };
+const COOKIE = '__Host-harness';
+const PAIR_MINUTES = 10;
+const MAX_BODY = 60e6;
+const EMPTY = { on: false, awake: true, autostart: true, host: null, tunnel: null, cert: null, credentials: null, devices: [] };
+
+const hash = (s) => createHash('sha256').update(s).digest('hex');
+const same = (a, b) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+
+class Refused extends Error { constructor(status, message) { super(message); this.status = status; } }
+
+/** What a linked phone may do. Keys, addresses, plugins and this page's own settings stay on the computer. */
+export function phoneCalls(harness) {
+  // A phone can use full access when it is already on, but only the person at the computer can turn it on.
+  const safe = (mode) => { if (mode === 'full' && harness.state().settings.mode !== 'full') throw new Error('Full access can only be turned on at the computer.'); return mode; };
+  const folders = () => [...new Set(harness.state().chats.map((c) => c.folder).filter(Boolean))];
+  return {
+    state: () => {
+      const s = harness.state();
+      return { remote: true, folders: folders(), settings: s.settings, chats: s.chats, plugins: [], providers: s.providers.map(({ id, name, type, needsKey, hasKey }) => ({ id, name, type, needsKey, hasKey })) };
+    },
+    set: ({ model, effort, mode }) => harness.set({ model, effort, mode: safe(mode) }),
+    models: (id) => harness.models(id),
+    setModel: (provider, id, changes) => harness.setModel(provider, id, changes),
+    chat: (id) => harness.chat(id),
+    image: (chat, id) => harness.image(chat, id),
+    createChat: ({ folder = null } = {}) => {
+      if (folder && !folders().includes(folder)) throw new Error('Open that folder on the computer first.');
+      return harness.createChat({ folder });
+    },
+    deleteChat: (id) => harness.deleteChat(id),
+    send: (id, text, { model, mode, effort, images }) => { harness.send(id, String(text), { model, mode: safe(mode), effort, images }); },
+    stop: (id) => harness.stop(id),
+    setMode: (id, mode) => harness.setMode(id, safe(mode)),
+    approve: (id, yes) => harness.approve(id, yes),
+    undo: (chat, id) => harness.undo(chat, id),
+  };
+}
+
+export class Remote {
+  #s = structuredClone(EMPTY);
+  #status = 'off';
+  #error = null;
+  #loginUrl = null;
+  #pair = null;
+  #server = null;
+  #child = null;
+  #job = null;
+  #retry = null;
+  #streams = new Set();
+  #saving = Promise.resolve();
+
+  /** program replaces the downloaded tunnel program, as { file, args, env }. Tests use it. */
+  constructor({ dataDir, lock, uiDir, calls, fetch = globalThis.fetch, changed = () => {}, program = null }) {
+    Object.assign(this, { dir: path.join(dataDir, 'phone'), lock, uiDir, calls, fetch, changed, program });
+  }
+
+  async start() {
+    await fs.mkdir(this.dir, { recursive: true });
+    try { this.#s = { ...structuredClone(EMPTY), ...JSON.parse(await fs.readFile(path.join(this.dir, 'phone.json'), 'utf8')) }; } catch { /* not set up yet */ }
+    if (this.#s.on) await this.#connect().catch((err) => this.#to('error', err.message));
+  }
+
+  get options() { return { on: this.#s.on, awake: this.#s.awake, autostart: this.#s.autostart }; }
+
+  state() {
+    const { host, devices, ...rest } = this.#s;
+    return { status: this.#status, error: this.#error, loginUrl: this.#loginUrl, linked: Boolean(host), url: host && `https://${host}`, on: rest.on, awake: rest.awake, autostart: rest.autostart, devices: devices.map(({ id, name, added, seen }) => ({ id, name, added, seen })) };
+  }
+
+  #to(status, error = null) { this.#status = status; this.#error = error; this.changed(); }
+
+  #save() {
+    const file = path.join(this.dir, 'phone.json');
+    const text = JSON.stringify(this.#s);
+    this.#saving = this.#saving.catch(() => {}).then(async () => { await fs.writeFile(`${file}.tmp`, text); await fs.rename(`${file}.tmp`, file); });
+    return this.#saving;
+  }
+
+  // ---- Cloudflare
+
+  async #program() {
+    if (this.program) return this.program;
+    if (process.platform !== 'win32') throw new Error('Phone access only works on Windows for now.');
+    const file = path.join(this.dir, 'ninjactrl-tunnel.exe');
+    const have = await fs.readFile(file).catch(() => null);
+    if (have && hash(have) === TUNNEL.sha256) return { file, args: [] };
+    let data;
+    try {
+      const res = await this.fetch(TUNNEL.url, { signal: AbortSignal.timeout(300000) });
+      if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+      data = Buffer.from(await res.arrayBuffer());
+    } catch (err) { throw new Error(`Couldn't download Cloudflare's tunnel program: ${err.message}`); }
+    if (hash(data) !== TUNNEL.sha256) throw new Error('The tunnel program that arrived is not the one Cloudflare published, so it was not used.');
+    await fs.writeFile(file, data);
+    return { file, args: [] };
+  }
+
+  /** Starts the tunnel program in its own home folder, so it never reads or changes a Cloudflare setup you already have. */
+  async #spawn(args, { home, env = {}, onLine = () => {} }) {
+    const p = await this.#program();
+    const child = spawn(p.file, [...p.args, 'tunnel', ...args], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...p.env, HOME: home, NO_AUTOUPDATE: 'true', ...env } });
+    let output = '';
+    for (const s of [child.stdout, child.stderr]) {
+      let rest = '';
+      s.setEncoding('utf8').on('data', (d) => { output = (output + d).slice(-8000); const parts = (rest + d).split('\n'); rest = parts.pop(); parts.forEach(onLine); });
+    }
+    const ended = new Promise((resolve) => { child.once('error', (err) => resolve({ code: -1, output: err.message })); child.once('close', (code) => resolve({ code, output })); });
+    return { child, ended };
+  }
+
+  async #tool(args, options) {
+    const { child, ended } = await this.#spawn(args, options);
+    this.#job = child;
+    const { code, output } = await ended;
+    this.#job = null;
+    if (code !== 0) throw new Error(/(?:ERR|error:?)\s+(.+)/i.exec(output)?.[1]?.trim() || output.trim().split('\n').at(-1) || 'Cloudflare\'s program stopped without saying why.');
+    return output;
+  }
+
+  /** Sign in at Cloudflare, make the tunnel, give it an address, and switch it on. */
+  async link(address) {
+    const name = String(address ?? '').trim().toLowerCase();
+    if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/.test(name)) throw new Error('Use letters, numbers and dashes for the address, like harness.');
+    if (!this.lock.available()) throw new Error('This computer cannot store the Cloudflare sign-in safely, so nothing was linked.');
+    if (this.#status === 'linking') throw new Error('Already linking. Finish in your browser, or cancel.');
+    if (this.#s.host) throw new Error('Cloudflare is already linked.');
+    this.#loginUrl = null;
+    this.cancelled = false;
+    this.#to('linking');
+    const home = await fs.mkdtemp(path.join(this.dir, 'link-'));
+    const env = { TUNNEL_ORIGIN_CERT: path.join(home, '.cloudflared', 'cert.pem') };
+    let id;
+    const go = () => { if (this.cancelled) throw new Error('Cancelled.'); };
+    try {
+      await this.#program();
+      go();
+      await this.#tool(['login'], { home, onLine: (l) => { const url = /https:\/\/\S+/.exec(l)?.[0]; if (url && !this.#loginUrl) { this.#loginUrl = url; this.changed(); } } });
+      const cert = await fs.readFile(env.TUNNEL_ORIGIN_CERT, 'utf8').catch(() => { throw new Error('Cloudflare didn\'t finish the sign-in. Try again.'); });
+      this.#loginUrl = null;
+      go();
+      this.changed();
+      const file = path.join(home, 'tunnel.json');
+      await this.#tool(['create', '--credentials-file', file, `ninjactrl-harness-${randomBytes(3).toString('hex')}`], { home, env });
+      const credentials = await fs.readFile(file, 'utf8');
+      id = JSON.parse(credentials).TunnelID;
+      let said;
+      try { said = await this.#tool(['route', 'dns', id, name], { home, env }); } catch (err) {
+        throw new Error(/already exists/i.test(err.message) ? `${name} is already used on your domain. Pick another address.` : err.message);
+      }
+      const host = /(?:CNAME|INF)\s+([a-z0-9.-]+\.[a-z0-9-]+)\s+(?:which will route|is already configured|updated to route)/i.exec(said)?.[1]?.toLowerCase();
+      if (!host) throw new Error('Cloudflare didn\'t say which address it made.');
+      go();
+      Object.assign(this.#s, { on: true, host, tunnel: id, cert: this.lock.encrypt(cert), credentials: this.lock.encrypt(credentials), devices: [] });
+      await this.#save();
+      await this.#connect();
+    } catch (err) {
+      // Nothing half-made is left behind in the person's Cloudflare account.
+      if (id && !this.#s.host) await this.#tool(['delete', '-f', id], { home, env }).catch(() => {});
+      this.#loginUrl = null;
+      this.#to(this.cancelled ? 'off' : 'error', this.cancelled ? null : err.message);
+    } finally { await fs.rm(home, { recursive: true, force: true }); }
+  }
+
+  cancel() { this.cancelled = true; this.#job?.kill(); }
+
+  async #connect() {
+    clearTimeout(this.#retry);
+    this.#to('connecting');
+    let credentials;
+    try { credentials = this.lock.decrypt(this.#s.credentials); } catch { throw new Error('The saved Cloudflare sign-in can\'t be read on this computer. Unlink Cloudflare and link it again.'); }
+    const port = await this.#listen();
+    // A copy left over from a crash would answer some visits and lead nowhere.
+    if (process.platform === 'win32' && !this.program) await new Promise((r) => { spawn('taskkill', ['/F', '/IM', 'ninjactrl-tunnel.exe'], { windowsHide: true, stdio: 'ignore' }).once('close', r).once('error', r); });
+    const began = Date.now();
+    const { child, ended } = await this.#spawn(['--no-autoupdate', '--url', `http://127.0.0.1:${port}`, 'run', this.#s.tunnel], {
+      home: this.dir, env: { TUNNEL_CRED_CONTENTS: credentials },
+      onLine: (l) => { if (/Registered tunnel connection/.test(l) && this.#status !== 'on' && this.#child === child) this.#to('on'); },
+    });
+    this.#child = child;
+    ended.then(({ output }) => {
+      if (this.#child !== child) return;
+      this.#child = null;
+      this.#to('error', `The connection to Cloudflare stopped, and will be tried again. ${/ERR\s+(.+)/.exec(output)?.[1] ?? ''}`.trim());
+      this.#retry = setTimeout(() => this.#connect().catch((err) => this.#to('error', err.message)), Date.now() - began > 60000 ? 2000 : 20000);
+    });
+  }
+
+  #disconnect() {
+    clearTimeout(this.#retry);
+    const child = this.#child;
+    this.#child = null;
+    child?.kill();
+    for (const s of this.#streams) s.res.end();
+    this.#server?.closeAllConnections();
+    this.#server?.close();
+    this.#server = null;
+    this.#pair = null;
+  }
+
+  async setOn(on) {
+    if (!this.#s.host) throw new Error('Link Cloudflare first.');
+    this.#s.on = Boolean(on);
+    await this.#save();
+    this.#disconnect();
+    if (on) await this.#connect(); else this.#to('off');
+  }
+
+  async setOptions({ awake, autostart }) {
+    if (typeof awake === 'boolean') this.#s.awake = awake;
+    if (typeof autostart === 'boolean') this.#s.autostart = autostart;
+    await this.#save();
+    this.changed();
+  }
+
+  /** Removes the tunnel from the Cloudflare account and forgets everything here. */
+  async unlink() {
+    const { tunnel, host, cert } = this.#s;
+    if (!host) return null;
+    this.#disconnect();
+    let left = `The ${host} record is still listed under DNS in your Cloudflare account. It leads nowhere now, and you can delete it there.`;
+    const home = await fs.mkdtemp(path.join(this.dir, 'link-'));
+    try {
+      const file = path.join(home, 'cert.pem');
+      await fs.writeFile(file, this.lock.decrypt(cert), { mode: 0o600 });
+      await this.#tool(['delete', '-f', tunnel], { home, env: { TUNNEL_ORIGIN_CERT: file } });
+    } catch (err) { left = `Unlinked here, but Cloudflare didn't delete the tunnel (${err.message}). Delete it in your Cloudflare account, along with the ${host} DNS record.`; } finally { await fs.rm(home, { recursive: true, force: true }); }
+    this.#s = structuredClone(EMPTY);
+    await this.#save();
+    this.#to('off');
+    return left;
+  }
+
+  stop() { this.cancel(); this.#disconnect(); }
+
+  // ---- phones
+
+  /** A link that adds one phone. The secret sits after the #, so it is never sent to Cloudflare or written to a log. */
+  pair() {
+    if (this.#status !== 'on') throw new Error('Wait until the address is connected.');
+    const secret = randomBytes(32).toString('base64url');
+    this.#pair = { hash: hash(secret), until: Date.now() + PAIR_MINUTES * 60000 };
+    return `https://${this.#s.host}/#${secret}`;
+  }
+
+  async removeDevice(id) {
+    this.#s.devices = this.#s.devices.filter((d) => d.id !== id);
+    for (const s of this.#streams) if (s.device === id) s.res.end();
+    await this.#save();
+    this.changed();
+  }
+
+  send(event) { for (const s of this.#streams) s.res.write(`data: ${JSON.stringify(event)}\n\n`); }
+
+  // ---- the web server. It only listens on this computer; the tunnel is the one way in.
+
+  async #listen() {
+    if (this.#server) return this.#server.address().port;
+    const server = http.createServer((req, res) => {
+      this.#answer(req, res).catch((err) => {
+        if (res.headersSent) return res.end();
+        res.writeHead(err.status ?? 500, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err.status ? err.message : 'Something went wrong on the computer.' }));
+      });
+    });
+    await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+    this.#server = server;
+    return server.address().port;
+  }
+
+  #device(req) {
+    const token = (req.headers.cookie ?? '').split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
+    if (!token) return null;
+    const h = hash(token);
+    return this.#s.devices.find((d) => same(d.hash, h)) ?? null;
+  }
+
+  async #answer(req, res) {
+    const { host } = this.#s;
+    if (req.headers.host !== host) throw new Refused(421, 'Wrong address.');
+    res.setHeader('cache-control', 'no-store');
+    res.setHeader('x-content-type-options', 'nosniff');
+    res.setHeader('referrer-policy', 'no-referrer');
+    res.setHeader('x-robots-tag', 'noindex');
+    res.setHeader('content-security-policy', 'frame-ancestors \'none\'');
+    const url = req.url.split('?')[0];
+    if (req.method === 'GET' && Object.hasOwn(PAGES, url)) {
+      const [file, type] = PAGES[url];
+      const data = await fs.readFile(path.join(this.uiDir, file));
+      return res.writeHead(200, { 'content-type': type.startsWith('text') ? `${type}; charset=utf-8` : type }).end(data);
+    }
+    if (req.method === 'POST') {
+      // Another website open on the phone must not be able to act through it.
+      if (req.headers.origin !== `https://${host}` || !req.headers['content-type']?.startsWith('application/json')) throw new Refused(403, 'Not allowed.');
+      if (url === '/api/pair') return this.#join(req, res);
+    }
+    const device = this.#device(req);
+    if (!device) throw new Refused(url.startsWith('/api/') ? 401 : 404, 'This phone isn\'t linked.');
+    if (Date.now() - device.seen > 300000) { device.seen = Date.now(); this.#save(); }
+    if (req.method === 'GET' && url === '/api/events') return this.#stream(res, device);
+    if (req.method === 'POST' && url === '/api/call') {
+      const { name, args = [] } = await this.#body(req, MAX_BODY);
+      let reply;
+      try {
+        if (!Object.hasOwn(this.calls, name) || !Array.isArray(args)) throw new Error('That can only be done at the computer.');
+        reply = { value: await this.calls[name](...args) };
+      } catch (err) { reply = { error: err.message }; }
+      return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(reply));
+    }
+    throw new Refused(404, 'Not found.');
+  }
+
+  async #body(req, limit) {
+    const parts = [];
+    let size = 0;
+    for await (const c of req) { size += c.length; if (size > limit) throw new Refused(413, 'That is too large to send.'); parts.push(c); }
+    try { const j = JSON.parse(Buffer.concat(parts)); if (j && typeof j === 'object') return j; } catch { /* below */ }
+    throw new Refused(400, 'That request was not understood.');
+  }
+
+  async #join(req, res) {
+    const { secret } = await this.#body(req, 2000);
+    const p = this.#pair;
+    if (!p || Date.now() > p.until || !same(p.hash, hash(String(secret)))) throw new Refused(403, 'This link was already used or is too old. Make a new one on the computer.');
+    this.#pair = null;
+    const token = randomBytes(32).toString('base64url');
+    const ua = req.headers['user-agent'] ?? '';
+    const name = /iPhone|iPad|Android|Windows|Macintosh|Linux/.exec(ua)?.[0].replace('Macintosh', 'Mac') ?? 'Phone';
+    this.#s.devices.push({ id: randomUUID(), name, hash: hash(token), added: Date.now(), seen: Date.now() });
+    await this.#save();
+    this.changed();
+    res.writeHead(200, { 'content-type': 'application/json', 'set-cookie': `${COOKIE}=${token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=31536000` }).end('{}');
+  }
+
+  #stream(res, device) {
+    res.writeHead(200, { 'content-type': 'text/event-stream' }).write(': hello\n\n');
+    const s = { res, device: device.id };
+    this.#streams.add(s);
+    const beat = setInterval(() => res.write(': still here\n\n'), 25000);
+    res.on('close', () => { clearInterval(beat); this.#streams.delete(s); });
+  }
+}

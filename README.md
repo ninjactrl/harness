@@ -1,6 +1,6 @@
 # NinjaCtrl Harness
 
-A Windows app for putting AI models to work on your own files. Use Claude, Ollama, NanoGPT, OpenAI, OpenRouter, DeepSeek, LM Studio or any service with an OpenAI-compatible address, and switch between them in the middle of a chat.
+A Windows app for putting AI models to work on your own files. Use Claude, Ollama, Ollama Cloud, NanoGPT, OpenAI, OpenRouter, DeepSeek, LM Studio or any service with an OpenAI-compatible address, and switch between them in the middle of a chat.
 
 ## What it does
 
@@ -15,7 +15,7 @@ A Windows app for putting AI models to work on your own files. Use Claude, Ollam
 | --- | --- |
 | Claude | An API key from the Claude Console. A Claude Pro or Max subscription is separate and doesn't include one. |
 | Ollama | Ollama running on this computer or your network. No key. |
-| NanoGPT, OpenAI, OpenRouter, DeepSeek | A key from that service |
+| Ollama Cloud, NanoGPT, OpenAI, OpenRouter, DeepSeek | A key from that service |
 | LM Studio | Its local server turned on. No key. |
 | Anything else | Its address and key, under **Add another service** |
 
@@ -32,6 +32,20 @@ Many services don't say which of their models can see images, so those start as 
 | Input types | **Text** is always on. Turn on **Image** if the model can see pictures. |
 
 Leave a number empty to use what the service says. Turning on **Image** doesn't teach a text-only model to see: the service will refuse the picture. Claude reports its own settings, so it has no gear. **Add a model that isn't listed** takes a model's ID.
+
+## Use it from your phone
+
+The app can give itself a web address on your own domain, through a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/). You need a domain on Cloudflare. The free plan is enough.
+
+1. Open **Settings** and choose **Link Cloudflare**. Your browser opens.
+2. Sign in, pick your domain and choose **Authorize**. The app makes the tunnel and the address, like `harness.your-domain.com`.
+3. Choose **Add a phone** and scan the code with your phone's camera.
+
+- The address is public, but only phones you add can use it. Each code works once, for 10 minutes. Remove a lost phone in **Settings**.
+- A phone can chat, approve changes and commands, and start chats in folders you have already used. It can't see or change keys, addresses or plugins, or turn on full access.
+- The app opens no ports on your network. Traffic passes through Cloudflare, which could technically read it, as with any site it hosts.
+- The computer must be on, awake and signed in to Windows.
+- The app downloads Cloudflare's `cloudflared` program the first time and checks it against a known fingerprint.
 
 ## Permissions
 
@@ -74,7 +88,7 @@ npm test         # test the engine
 npm run dist     # build the Windows installer, on Windows
 ```
 
-`src/core` is the engine, `src/core/providers` has one file per kind of service, and `src/ui` is the window.
+`src/core` is the engine, `src/core/providers` has one file per kind of service, `src/core/remote.js` is phone access, and `src/ui` is the window.
 
 To release, change `version` in `package.json` and push to `main`. GitHub tests the app on Windows and publishes it under **Releases**.
 

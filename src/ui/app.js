@@ -1,3 +1,4 @@
+import './remote.js';
 import { el, markdown } from './markdown.js';
 
 const $ = (id) => document.getElementById(id);
@@ -63,6 +64,7 @@ async function newChat(folder) {
 
 async function openChat(id) {
   if (chatId) drafts.set(chatId, { text: $('input').value, pics });
+  document.body.classList.remove('menu');
   chatId = id;
   chat = await call('chat', id);
   $('input').value = drafts.get(id)?.text ?? '';
@@ -84,11 +86,12 @@ async function openChat(id) {
 }
 
 function welcome() {
+  document.body.classList.remove('menu');
   $('title').textContent = 'Welcome';
   $('where').textContent = '';
   $('usage').textContent = '';
   $('composer').hidden = true;
-  const connected = state.providers.some((p) => p.hasKey);
+  const connected = state.remote || state.providers.some((p) => p.hasKey);
   log.replaceChildren(el('div', { className: 'empty' },
     el('h2', { textContent: connected ? 'Start a chat' : 'Connect a model' }),
     el('p', { textContent: connected ? 'Open a folder to work on its files, or start a chat without files.' : 'Add a key for Claude, NanoGPT or another service in Settings. If Ollama is running on this computer, it works right away with no key.' }),
@@ -206,9 +209,12 @@ function paint() {
 }
 
 window.harness.onEvent((e) => {
-  if (e.type === 'done') refresh();
+  if (e.type === 'phone') { if (e.error) toast(e.error); if ($('settings').open) drawPhone(); return; }
+  // The phone was asleep or out of reach, so show what happened meanwhile.
+  if (e.type === 'back') { attempt(() => (chatId ? openChat(chatId) : refresh()))(); return; }
+  if (e.type === 'done' || (e.type === 'message' && !state.chats.some((c) => c.id === e.chat))) refresh();
   if (e.chat !== chatId) return;
-  if (e.type === 'thinking') liveNode();
+  if (e.type === 'thinking') { if ($('stop').hidden) setRunning(true); liveNode(); }
   else if (e.type === 'text') { liveNode().text += e.text; paint(); }
   else if (e.type === 'reasoning') { liveNode().thinking += e.text; paint(); }
   else if (e.type === 'message') {
@@ -248,7 +254,16 @@ $('mode').onchange = attempt(async () => {
   if (chatId) await call('setMode', chatId, mode);
 });
 $('effort').onchange = attempt(() => call('set', { effort: $('effort').value }));
-$('new-folder').onclick = attempt(async () => { const f = await call('pickFolder'); if (f) await newChat(f); });
+$('menu').onclick = () => $('menu').setAttribute('aria-expanded', String(document.body.classList.toggle('menu')));
+$('log').addEventListener('click', () => { document.body.classList.remove('menu'); $('menu').setAttribute('aria-expanded', 'false'); });
+/** A phone can't browse the computer's disk, so it picks from folders already used there. */
+async function pickKnownFolder() {
+  await refresh();
+  $('folder-list').replaceChildren(...(state.folders.length ? state.folders.map((f) => el('button', { className: 'pick', onclick: attempt(async () => { $('folders').close(); await newChat(f); }) }, el('span', { textContent: folderName(f) }), el('small', { textContent: f })))
+    : [el('p', { textContent: 'Start a chat in a folder on your computer first. It will then be listed here.' })]));
+  $('folders').showModal();
+}
+$('new-folder').onclick = attempt(async () => { if (state.remote) return pickKnownFolder(); const f = await call('pickFolder'); if (f) await newChat(f); });
 $('new-plain').onclick = attempt(() => newChat(null));
 
 // ---- images
@@ -365,7 +380,7 @@ function drawModels() {
     else if (list instanceof Error) box.append(el('p', { textContent: list.message }));
     else {
       const found = list.filter((m) => `${m.name} ${m.id}`.toLowerCase().includes(want));
-      if (!found.length) box.append(el('p', { textContent: want ? 'No match' : p.type === 'ollama' ? 'No models yet. Get one with "ollama pull" first.' : 'No models found' }));
+      if (!found.length) box.append(el('p', { textContent: want ? 'No match' : p.id === 'ollama' ? 'No models yet. Get one with "ollama pull" first.' : 'No models found' }));
       for (const m of found.slice(0, 300)) {
         const about = [m.context && `${short(m.context)} context`, m.images && 'sees images', !m.tools && 'can\'t use files'].filter(Boolean).join(', ');
         const open = editing?.provider === p.id && editing.id === m.id;
@@ -387,6 +402,52 @@ $('find').oninput = drawModels;
 $('model').onclick = attempt(() => openModels());
 
 // ---- settings
+
+const when = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+let pairing = null;
+
+/** Everything about using the app from a phone, redrawn as the link to Cloudflare makes progress. */
+async function drawPhone() {
+  const box = document.getElementById('phone');
+  if (!box) return;
+  const typed = box.querySelector('#phone-address')?.value;
+  const p = await call('phone');
+  if (p.status !== 'on' || p.devices.length > pairing?.count) pairing = null;
+  const button = (textContent, onclick, className = 'quiet') => el('button', { type: 'button', className, textContent, onclick: attempt(onclick) });
+  const say = (textContent, className = 'status') => el('p', { className, textContent });
+  const parts = [el('h3', { textContent: 'Use it from your phone' })];
+  if (p.status === 'linking') {
+    parts.push(say(p.loginUrl ? 'Your browser should have opened. Sign in to Cloudflare, pick your domain and choose Authorize. The rest happens by itself.' : 'Setting things up with Cloudflare'));
+    if (p.loginUrl) parts.push(el('p', {}, el('a', { href: p.loginUrl, textContent: 'Open the Cloudflare page again' })));
+    parts.push(button('Cancel', () => call('phoneCancel')));
+  } else if (!p.linked) {
+    const address = el('input', { id: 'phone-address', value: typed ?? 'harness', ariaLabel: 'Address on your domain', spellcheck: false });
+    parts.push(say('Link your Cloudflare account and get your own web address for this app. You need a domain on Cloudflare; the free plan is enough.'));
+    if (p.error) parts.push(say(p.error, 'warn'));
+    parts.push(el('form', { className: 'row', onsubmit: attempt(async (e) => { e.preventDefault(); await call('phoneLink', address.value); }) }, address, el('span', { textContent: '.your-domain' }), el('button', { className: 'primary', textContent: 'Link Cloudflare' })));
+  } else {
+    parts.push(el('p', {}, el('a', { href: p.url, textContent: p.url.slice(8) })),
+      say({ on: 'Connected', connecting: 'Connecting', off: 'Turned off', error: p.error }[p.status], p.status === 'error' ? 'warn' : 'status'));
+    if (pairing) {
+      parts.push(el('div', { className: 'pair' }, el('img', { src: pairing.qr, alt: 'Code to scan with your phone' }),
+        el('div', {}, el('p', { textContent: 'Scan this with your phone\'s camera. It works once, for 10 minutes. Anyone who opens it can use this app, so don\'t share it.' }),
+          el('div', { className: 'row' }, button('Copy link', async () => { await navigator.clipboard.writeText(pairing.link); toast('Copied'); }), button('Hide', () => { pairing = null; return drawPhone(); })))));
+    }
+    const buttons = el('div', { className: 'row' });
+    if (p.status === 'on' && !pairing) buttons.append(button('Add a phone', async () => { pairing = { ...await call('phonePair'), count: p.devices.length }; await drawPhone(); }, 'primary'));
+    buttons.append(button(p.on ? 'Turn off' : 'Turn on', () => call('phoneOn', !p.on)), button('Unlink Cloudflare', async () => {
+      if (!confirm('Unlink Cloudflare? The address stops working and every phone is removed.')) return;
+      const left = await call('phoneUnlink');
+      if (left) toast(left);
+    }));
+    parts.push(buttons);
+    for (const d of p.devices) parts.push(el('div', { className: 'row device' }, el('span', { textContent: `${d.name}, added ${when(d.added)}, last used ${when(d.seen)}` }), button('Remove', () => call('phoneRemove', d.id))));
+    const choice = (key, text) => el('label', { className: 'choice' }, el('input', { type: 'checkbox', checked: p[key], onchange: attempt((e) => call('phoneOptions', { [key]: e.target.checked })) }), text);
+    parts.push(choice('autostart', 'Start with Windows, so it is always there'), choice('awake', 'Keep this computer awake while phone access is on'),
+      say('Closing the window leaves the app running by the clock. Your phone can\'t reach a computer that is asleep, off or signed out, and closing a laptop\'s lid usually puts it to sleep.'));
+  }
+  box.replaceChildren(...parts);
+}
 
 async function openSettings() { await drawSettings(); if (!$('settings').open) $('settings').showModal(); }
 async function drawSettings() {
@@ -414,18 +475,23 @@ async function drawSettings() {
   memory.onchange = attempt(() => call('set', { ollamaContext: Number(memory.value) }));
   $('settings-body').replaceChildren(
     el('p', { textContent: 'Keys are locked with your Windows account and stay on this computer. Messages, and any files a model reads, go to the service you pick. With Ollama or LM Studio on this computer, they stay here.' }),
+    el('section', { id: 'phone' }),
     ...services,
     el('section', {}, el('h3', { textContent: 'Add another service' }), el('p', { textContent: 'Works with any service that offers an OpenAI-compatible address.' }),
       el('form', { className: 'row', onsubmit: redo((e) => { e.preventDefault(); return call('addProvider', { name: name.value, baseURL: url.value }); }) }, name, url, el('button', { className: 'primary', textContent: 'Add' }))),
-    el('section', {}, el('h3', { textContent: 'Ollama chat memory' }), el('p', { textContent: 'More lets a model remember longer chats, but needs more graphics memory. Lower it if Ollama is slow or runs out.' }), memory),
+    el('section', {}, el('h3', { textContent: 'Ollama chat memory' }), el('p', { textContent: 'For models on your own computer. More lets a model remember longer chats, but needs more graphics memory. Lower it if Ollama is slow or runs out.' }), memory),
     el('section', {}, el('h3', { textContent: 'Plugins' }), el('p', { textContent: 'Plugins add tools. They run with full access to this computer, so only add ones you trust. New ones work in new chats.' }),
       ...state.plugins.map((p) => el('p', { className: p.error ? 'warn' : 'status', textContent: p.error ? `${p.file}: ${p.error}` : `${p.name}: ${p.tools.join(', ')}` })),
       el('div', { className: 'row' }, el('button', { className: 'quiet', textContent: 'Open plugin folder', onclick: attempt(() => call('openPlugins')) }), el('button', { className: 'quiet', textContent: 'Reload plugins', onclick: redo(() => call('reloadPlugins')) }))));
+  await drawPhone();
 }
 $('open-settings').onclick = attempt(openSettings);
+$('settings').addEventListener('close', () => { pairing = null; });
 
 for (const d of document.querySelectorAll('dialog')) d.querySelector('[data-close]').onclick = () => d.close();
 document.addEventListener('click', (e) => { const a = e.target.closest('a[href]'); if (a) { e.preventDefault(); call('openLink', a.href); } });
 
 await refresh();
+document.body.classList.toggle('remote', Boolean(state.remote));
+$('open-settings').hidden = Boolean(state.remote);
 if (state.chats[0]) await openChat(state.chats[0].id); else welcome();

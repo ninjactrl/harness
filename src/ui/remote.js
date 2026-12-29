@@ -1,0 +1,53 @@
+// In the app, the window talks to the engine directly. On a phone, this does the same job over the web.
+const stopHere = (title, text) => {
+  document.body.innerHTML = '<main class="alone"><img src="logo.png" alt="" width="56" height="56"><h1></h1><p></p></main>';
+  document.querySelector('h1').textContent = title;
+  document.querySelector('p').textContent = text;
+  return new Promise(() => {});
+};
+const AWAY = 'Can\'t reach your computer. Check that it is on and awake, and that NinjaCtrl Harness is running.';
+
+async function post(url, body) {
+  let res;
+  try { res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); } catch { throw new Error(AWAY); }
+  let reply;
+  try { reply = await res.json(); } catch { throw new Error(AWAY); }
+  return { status: res.status, ...reply };
+}
+
+if (!window.harness) {
+  const secret = location.hash.slice(1);
+  if (secret) {
+    history.replaceState(null, '', '/');
+    const r = await post('/api/pair', { secret }).catch((err) => ({ error: err.message }));
+    if (r.error) await stopHere('This phone wasn\'t added', r.error);
+  }
+  const first = await post('/api/call', { name: 'state' }).catch((err) => ({ error: err.message }));
+  if (first.status === 401) await stopHere('Link this phone', 'On your computer, open NinjaCtrl Harness, then Settings, then Add a phone, and scan the code with this phone\'s camera.');
+  if (first.error) await stopHere('Your computer isn\'t answering', first.error);
+
+  let tell = () => {};
+  let source;
+  let lost = false;
+  const connect = () => {
+    source?.close();
+    source = new EventSource('/api/events');
+    source.onmessage = (e) => tell(JSON.parse(e.data));
+    source.onopen = () => { if (lost) { lost = false; tell({ type: 'back' }); } };
+    source.onerror = () => { lost = true; if (source.readyState === EventSource.CLOSED) setTimeout(connect, 5000); };
+  };
+  connect();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && source.readyState !== EventSource.OPEN) { lost = true; connect(); } });
+
+  window.harness = {
+    async call(name, ...args) {
+      if (name === 'openLink') { if (/^https:\/\//i.test(args[0])) window.open(args[0], '_blank', 'noopener'); return {}; }
+      try {
+        const r = await post('/api/call', { name, args });
+        if (r.status === 401) location.reload();
+        return r;
+      } catch (err) { return { error: err.message }; }
+    },
+    onEvent: (fn) => { tell = fn; },
+  };
+}

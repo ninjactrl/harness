@@ -6,9 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { promises as fs } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const { _electron } = require('playwright');
+const { _electron, chromium, devices } = require('playwright');
 const built = process.argv[2];
 const shots = process.env.SHOTS;
 const data = await fs.mkdtemp(path.join(os.tmpdir(), 'harness-data-'));
@@ -21,6 +22,8 @@ const replies = [
   { calls: [['run_command', { command: 'echo checked' }]] },
   { text: '## Fixed\n\nThe heading said **Welcom**. It now says:\n\n```html\n<h1>Welcome to the shop</h1>\n```\n\n- One file changed\n- <img src=x onerror=alert(1)> stays text' },
   { text: 'It is a green square.' },
+  { calls: [['run_command', { command: 'echo from-phone' }]] },
+  { text: 'Ran it from your phone.' },
 ];
 const asked = [];
 const server = http.createServer(async (req, res) => {
@@ -36,12 +39,78 @@ const server = http.createServer(async (req, res) => {
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 
-const options = { env: { ...process.env, HARNESS_DATA: data }, ...(built ? { executablePath: built, args: [] } : { executablePath: require('electron'), args: ['.', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] }) };
+const options = { env: { ...process.env, HARNESS_DATA: data, HARNESS_TUNNEL: path.join(path.dirname(fileURLToPath(import.meta.url)), 'fake-tunnel.mjs'), FAKE_LOG: path.join(data, 'tunnel.log') }, ...(built ? { executablePath: built, args: [] } : { executablePath: require('electron'), args: ['.', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] }) };
 let app = await _electron.launch(options);
 const errors = [];
 let page = await app.firstWindow();
 const watch = () => { page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => m.type() === 'error' && errors.push(m.text())); };
 watch();
+
+/** Links a stand-in for Cloudflare, adds an emulated phone, and answers a question from it. */
+async function phone() {
+  if (process.platform === 'linux') await app.evaluate(({ safeStorage }) => safeStorage.setUsePlainTextEncryption(true));
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Link Cloudflare' }).waitFor();
+  await shot('10-link');
+  await page.getByRole('button', { name: 'Link Cloudflare' }).click();
+  await page.getByRole('button', { name: 'Add a phone' }).click();
+  await page.getByAltText('Code to scan').waitFor();
+  await page.waitForFunction(() => document.querySelector('.pair img').naturalWidth > 0);
+  await shot('11-code');
+  await app.evaluate(({ clipboard }) => clipboard.clear());
+  await page.getByRole('button', { name: 'Copy link' }).click();
+  await page.getByText('Copied').waitFor();
+  const link = new URL(await app.evaluate(({ clipboard }) => clipboard.readText()));
+  assert.equal(link.host, 'harness.example.com');
+
+  // Does the tunnel's part: passes visits on under the public address.
+  const runs = (await fs.readFile(path.join(data, 'tunnel.log'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l));
+  const { port } = new URL(runs.findLast((r) => r.args.includes('run')).args[2]);
+  const edge = http.createServer((req, res) => {
+    const headers = { ...req.headers, host: link.host, ...(req.headers.origin && { origin: link.origin }) };
+    req.pipe(http.request({ host: '127.0.0.1', port, path: req.url, method: req.method, headers }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); }).on('error', () => res.destroy()));
+  });
+  await new Promise((r) => edge.listen(0, '127.0.0.1', r));
+  const browser = await chromium.launch();
+  try {
+    const at = `http://localhost:${edge.address().port}/`;
+    const context = await browser.newContext({ ...devices['iPhone 14'] });
+    const p = await context.newPage();
+    p.on('pageerror', (e) => errors.push(`phone: ${e.message}`));
+    await p.goto(at);
+    await p.getByRole('heading', { name: 'Link this phone' }).waitFor();
+    if (shots) await p.screenshot({ path: path.join(shots, '12-stranger.png') });
+    await p.goto('about:blank');
+    await p.goto(at + link.hash);
+    await p.getByText('It is a green square.').waitFor();
+    assert.equal(new URL(p.url()).hash, '');
+    await page.getByText(/^iPhone, added/).waitFor();
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    if (shots) await p.screenshot({ path: path.join(shots, '13-phone-chat.png') });
+    await p.getByRole('button', { name: 'Chats' }).click();
+    await p.waitForTimeout(300);
+    assert.equal(await p.getByRole('button', { name: 'Settings', exact: true }).count(), 0);
+    if (shots) await p.screenshot({ path: path.join(shots, '14-phone-menu.png') });
+    await p.getByRole('button', { name: 'New chat in a folder' }).click();
+    await p.locator('#folder-list .pick').click();
+    await p.getByText('Ready to work in').waitFor();
+    await p.getByLabel('Message').fill('Run a check');
+    await p.getByRole('button', { name: 'Send' }).click();
+    await p.getByText('Run this command?').waitFor();
+    if (shots) await p.screenshot({ path: path.join(shots, '15-phone-approve.png') });
+    await p.getByRole('button', { name: 'Allow', exact: true }).click();
+    await p.getByText('Ran it from your phone.').waitFor();
+    await shot('16-phones');
+    await page.getByRole('button', { name: 'Remove', exact: true }).click();
+    await page.getByText(/^iPhone, added/).waitFor({ state: 'detached' });
+    await p.reload();
+    await p.getByRole('heading', { name: 'Link this phone' }).waitFor();
+    // The window can close while the app stays available.
+    await page.locator('#settings [data-close]').click();
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+    assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isVisible()), false);
+  } finally { await browser.close(); edge.closeAllConnections(); edge.close(); }
+}
 const shot = (name) => shots && page.screenshot({ path: path.join(shots, `${name}.png`) });
 try {
   await page.getByRole('heading', { name: 'Connect a model' }).waitFor();
@@ -108,6 +177,7 @@ try {
   await shot('9-image');
   assert.equal(asked.at(-1).options.num_ctx, 64000);
   assert.equal(Buffer.from(asked.at(-1).messages.at(-1).images[0], 'base64').readUInt32BE(16), 1568);
+  if (!built) await phone();
   assert.deepEqual(errors, []);
   console.log('The window works from start to finish.');
 } catch (err) { await shot('failed'); console.error(errors); throw err; } finally { await app.close(); server.closeAllConnections(); server.close(); }

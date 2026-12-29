@@ -76,6 +76,7 @@ async function setup(t, replies, answer = () => true) {
   const presets = [
     { id: 'claude', name: 'Claude', type: 'anthropic', baseURL: url, needsKey: true },
     { id: 'ollama', name: 'Ollama', type: 'ollama', baseURL: url, editable: true },
+    { id: 'ollamacloud', name: 'Ollama Cloud', type: 'ollama', cloud: true, baseURL: url, needsKey: true },
     { id: 'nanogpt', name: 'NanoGPT', type: 'openai', baseURL: `${url}/v1`, needsKey: true },
   ];
   const options = { dataDir, lock, presets, emit: (e) => { events.push(e); if (e.type === 'ask') setImmediate(() => h.approve(e.id, answer(e))); } };
@@ -339,4 +340,16 @@ test('a model can be added by ID, and bad settings are refused', async (t) => {
   await h.setModel('nanogpt', 'cloud', { images: true });
   await h.send(id, 'x', { ...NANO, images: [{ name: 'x.png', data: Buffer.from('MZ program').toString('base64') }] });
   assert.match(events.findLast((e) => e.type === 'error').text, /Only pictures/);
+});
+
+test('Ollama Cloud sends its own key and leaves the model its full size', async (t) => {
+  const { h, id, seen, events } = await setup(t, [{ calls: [['read_file', { path: 'a.txt' }]] }, { text: 'done' }]);
+  await h.setKey('ollamacloud', 'ollama-key');
+  await h.setModel('ollamacloud', 'local', { maxOutput: 500 });
+  await h.send(id, 'read it', { model: { provider: 'ollamacloud', id: 'local' } });
+  assert.deepEqual(events.filter((e) => e.type === 'error'), []);
+  assert.equal(seen[0].url, '/api/chat');
+  assert.equal(seen[0].headers.authorization, 'Bearer ollama-key');
+  assert.deepEqual(seen[0].body.options, { num_predict: 500 });
+  assert.equal(h.chat(id).messages.at(-1).text, 'done');
 });

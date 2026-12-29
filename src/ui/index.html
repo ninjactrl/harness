@@ -2,7 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="logo.png">
+<link rel="apple-touch-icon" href="logo.png">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:">
 <title>NinjaCtrl Harness</title>
 <link rel="stylesheet" href="style.css">
 <script type="module" src="app.js"></script>
@@ -16,7 +19,7 @@
   <button id="open-settings" class="quiet">Settings</button>
 </nav>
 <main>
-  <header><div><h1 id="title"></h1><p id="where"></p></div><p id="usage"></p></header>
+  <header><button id="menu" class="quiet" aria-label="Chats" aria-expanded="false">☰</button><div><h1 id="title"></h1><p id="where"></p></div><p id="usage"></p></header>
   <div id="log" tabindex="0" aria-label="Conversation"></div>
   <form id="composer">
     <label class="hidden" for="input">Message</label>
@@ -44,6 +47,10 @@
   <div class="bar"><h2 id="models-title">Pick a model</h2><button class="quiet" data-close>Close</button></div>
   <input id="find" type="search" placeholder="Search models" aria-label="Search models">
   <div id="model-list"></div>
+</dialog>
+<dialog id="folders" aria-labelledby="folders-title">
+  <div class="bar"><h2 id="folders-title">Pick a folder</h2><button class="quiet" data-close>Close</button></div>
+  <div id="folder-list"></div>
 </dialog>
 <dialog id="settings" aria-labelledby="settings-title">
   <div class="bar"><h2 id="settings-title">Settings</h2><button class="quiet" data-close>Close</button></div>

@@ -1,7 +1,9 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, safeStorage, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, powerSaveBlocker, safeStorage, shell, Tray } from 'electron';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import qrcode from 'qrcode-generator';
 import { Harness } from './core/harness.js';
+import { Remote, phoneCalls } from './core/remote.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const page = pathToFileURL(path.join(here, 'ui', 'index.html')).href;
@@ -9,6 +11,10 @@ if (process.env.HARNESS_DATA) app.setPath('userData', process.env.HARNESS_DATA);
 
 let win;
 let harness;
+let remote;
+let tray;
+let awake = null;
+let quitting = false;
 
 const calls = {
   state: () => harness.state(),
@@ -32,6 +38,21 @@ const calls = {
   approve: (id, yes) => harness.approve(id, yes),
   undo: (chat, id) => harness.undo(chat, id),
   pickFolder: async () => (await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] })).filePaths[0] ?? null,
+  phone: () => remote.state(),
+  // Linking waits for the person in their browser, so its progress arrives as events.
+  phoneLink: (address) => { remote.link(address).catch((err) => tell({ type: 'phone', error: err.message })); },
+  phoneCancel: () => remote.cancel(),
+  phoneOn: (on) => remote.setOn(on),
+  phoneOptions: (options) => remote.setOptions(options),
+  phoneUnlink: () => remote.unlink(),
+  phoneRemove: (id) => remote.removeDevice(id),
+  phonePair: () => {
+    const link = remote.pair();
+    const qr = qrcode(0, 'M');
+    qr.addData(link);
+    qr.make();
+    return { link, qr: `data:image/svg+xml;base64,${Buffer.from(qr.createSvgTag({ cellSize: 6, margin: 24, scalable: true })).toString('base64')}` };
+  },
   openLink: (url) => { if (/^https:\/\//i.test(url)) shell.openExternal(url); },
 };
 
@@ -40,13 +61,38 @@ ipcMain.handle('call', async (e, name, args) => {
   try { return { value: await calls[name](...args) }; } catch (err) { return { error: err.message }; }
 });
 
-function open() {
+const tell = (event) => { if (win && !win.isDestroyed()) win.webContents.send('event', event); };
+
+function show() {
+  if (!win || win.isDestroyed()) return open();
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+/** While phone access is on, the app stays by the clock after its window is closed, and follows the person's choices. */
+function phoneChanged() {
+  const { on, awake: stay, autostart } = remote.options;
+  if (on && !tray) {
+    tray = new Tray(nativeImage.createFromPath(path.join(here, 'ui', 'logo.png')).resize({ width: 16, height: 16, quality: 'best' }));
+    tray.setToolTip('NinjaCtrl Harness: phone access is on');
+    tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open', click: show }, { label: 'Quit', click: () => app.quit() }]));
+    tray.on('click', show);
+  } else if (!on && tray) { tray.destroy(); tray = null; }
+  if (on && stay && awake === null) awake = powerSaveBlocker.start('prevent-app-suspension');
+  else if (!(on && stay) && awake !== null) { powerSaveBlocker.stop(awake); awake = null; }
+  if (app.isPackaged && process.platform === 'win32') app.setLoginItemSettings({ openAtLogin: on && autostart, args: ['--hidden'] });
+  tell({ type: 'phone' });
+}
+
+function open(hidden = false) {
   win = new BrowserWindow({
-    width: 1180, height: 800, minWidth: 720, minHeight: 520, backgroundColor: '#071c40', title: 'NinjaCtrl Harness',
+    width: 1180, height: 800, minWidth: 720, minHeight: 520, backgroundColor: '#071c40', title: 'NinjaCtrl Harness', show: !hidden,
     webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.on('close', (e) => { if (!quitting && remote.options.on) { e.preventDefault(); win.hide(); } });
   win.loadURL(page);
 }
 
@@ -59,16 +105,24 @@ async function start() {
       encrypt: (s) => safeStorage.encryptString(s).toString('base64'),
       decrypt: (s) => safeStorage.decryptString(Buffer.from(s, 'base64')),
     },
-    emit: (event) => { if (win && !win.isDestroyed()) win.webContents.send('event', event); },
+    emit: (event) => { tell(event); remote?.send(event); },
     fetch: (url, options) => net.fetch(url, { ...options, credentials: 'omit' }),
   });
   await harness.start();
-  open();
+  remote = new Remote({
+    dataDir: app.getPath('userData'), lock: harness.lock, uiDir: path.join(here, 'ui'), calls: phoneCalls(harness), fetch: harness.fetch, changed: phoneChanged,
+    // Only for tests: a stand-in for Cloudflare's program.
+    program: !app.isPackaged && process.env.HARNESS_TUNNEL ? { file: process.execPath, args: [process.env.HARNESS_TUNNEL], env: { ELECTRON_RUN_AS_NODE: '1' } } : null,
+  });
+  await remote.start();
+  phoneChanged();
+  open(process.argv.includes('--hidden') && remote.options.on);
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', () => { if (win.isMinimized()) win.restore(); win.focus(); });
+  app.on('second-instance', show);
+  app.on('before-quit', () => { quitting = true; remote?.stop(); });
   app.on('window-all-closed', () => app.quit());
   // Not a top-level await: Electron waits for this file to finish before it reports ready.
   app.whenReady().then(start).catch((err) => { dialog.showErrorBox('NinjaCtrl Harness could not start', err.message); app.quit(); });

@@ -18,14 +18,14 @@ export function toMessages(system, history) {
   return out;
 }
 
-export function ollamaProvider({ name, baseURL, key, fetch, context }) {
+export function ollamaProvider({ name, baseURL, key, fetch, context, cloud }) {
   const base = baseURL.replace(/\/+$/, '');
   return {
     async models() {
       const signal = AbortSignal.timeout(15000);
       const { models = [] } = await (await request(fetch, `${base}/api/tags`, { key, name, signal, tries: 1 })).json();
       return Promise.all(models.map(async (m) => {
-        const model = { id: m.name, name: m.name, context: null, maxOutput: null, tools: false, images: false, efforts: [] };
+        const model = { id: m.name, name: m.name, context: null, maxOutput: null, tools: Boolean(cloud), images: false, efforts: [] };
         try {
           const show = await (await request(fetch, `${base}/api/show`, { key, name, signal, tries: 1, body: { model: m.name } })).json();
           model.context = Object.entries(show.model_info ?? {}).find(([k]) => k.endsWith('.context_length'))?.[1] ?? null;
@@ -39,14 +39,15 @@ export function ollamaProvider({ name, baseURL, key, fetch, context }) {
 
     async turn({ model, system, tools, history, signal, onText, onThinking }) {
       // Ollama's own default is small and cuts long chats off without saying so.
-      const num_ctx = model.own?.context ?? Math.min(model.context ?? context, context);
+      // Ollama Cloud always gives a model its full size.
+      const num_ctx = cloud ? model.context ?? 128000 : model.own?.context ?? Math.min(model.context ?? context, context);
       const res = await request(fetch, `${base}/api/chat`, {
         key, name, signal,
         body: {
           model: model.id,
           messages: toMessages(system, fit(history, (num_ctx * 0.75 - 1500) * 3 - system.length)),
           stream: true,
-          options: { num_ctx, ...(model.maxOutput && { num_predict: model.maxOutput }) },
+          options: { ...(!cloud && { num_ctx }), ...(model.maxOutput && { num_predict: model.maxOutput }) },
           ...(tools.length && { tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } })) }),
         },
       });

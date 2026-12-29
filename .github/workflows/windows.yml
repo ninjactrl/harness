@@ -15,12 +15,18 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npm test
+        env: { REAL_TUNNEL: '1' }
       - run: npm run dist
       - run: npm install --no-save playwright
+      - run: npx playwright install chromium
       - name: Work through a job in the built app
         run: |
           mkdir shots
           node test/window.mjs "dist/win-unpacked/NinjaCtrl Harness.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          mkdir shots/phone
+          $env:SHOTS = 'shots/phone'
+          node test/window.mjs
         env: { SHOTS: shots }
       - if: always()
         uses: actions/upload-artifact@v4
