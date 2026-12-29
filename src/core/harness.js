@@ -8,6 +8,7 @@ import { ollamaProvider } from './providers/ollama.js';
 import { TOOLS as LOCAL, problem, diff } from './tools.js';
 import { WEB } from './web.js';
 import { Mcp } from './mcp.js';
+import { Node } from './node.js';
 
 const TOOLS = [...LOCAL, WEB];
 
@@ -55,7 +56,7 @@ export class Harness {
   /** lock: { available(), encrypt(text), decrypt(text) }. emit(event) tells the window what happened. */
   constructor({ dataDir, lock, emit = () => {}, fetch = globalThis.fetch, presets = PROVIDERS, open }) {
     Object.assign(this, { dataDir, lock, emit, fetch, presets });
-    this.mcp = new Mcp({ servers: () => this.#settings.mcp, save: () => this.#saveSettings(), lock, open, checkUrl: (url) => this.#checkUrl(url), changed: () => this.emit({ type: 'mcp' }) });
+    this.mcp = new Mcp({ servers: () => this.#settings.mcp, save: () => this.#saveSettings(), lock, open, node: new Node({ dataDir, fetch }), checkUrl: (url) => this.#checkUrl(url), changed: () => this.emit({ type: 'mcp' }) });
   }
 
   async start() {
@@ -431,7 +432,7 @@ export class Harness {
       }
       const missing = await this.mcp.ready(signal);
       signal.throwIfAborted();
-      if (missing.length) this.emit({ type: 'note', chat: id, text: `Not connected, so not used here: ${missing.map((m) => `${m.name} (${{ starting: 'still starting', signin: 'needs you to sign in' }[m.status] ?? 'see Settings, Tools'})`).join(', ')}.` });
+      if (missing.length) this.emit({ type: 'note', chat: id, text: `Not connected, so not used here: ${missing.map((m) => `${m.name} (${{ starting: 'still starting', node: 'still getting Node.js', signin: 'needs you to sign in' }[m.status] ?? 'see Settings, Tools'})`).join(', ')}.` });
       this.#prepare(c);
       if (!c.messages.length) c.title = text.trim().split('\n')[0].slice(0, 60) || 'Image';
       await this.#add(c, { role: 'user', text, ...(attached.length && { images: attached }) });

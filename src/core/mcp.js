@@ -2,6 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import http from 'node:http';
 import { Client, SSEClientTransport, StreamableHTTPClientTransport, UnauthorizedError } from '@modelcontextprotocol/client';
 import { StdioClientTransport, getDefaultEnvironment } from '@modelcontextprotocol/client/stdio';
+import path from 'node:path';
+import { needsNode, which } from './node.js';
 import { clip, stopTree } from './tools.js';
 
 const NAME = 'NinjaCtrl Harness';
@@ -78,8 +80,8 @@ export class Mcp {
   #signIns = new Map();
 
   /** servers() gives the saved list, which save() writes to disk. open(url) shows a sign-in page. */
-  constructor({ servers, save, lock, checkUrl, open = () => {}, changed = () => {} }) {
-    Object.assign(this, { servers, save, lock, checkUrl, open, changed });
+  constructor({ servers, save, lock, checkUrl, node, open = () => {}, changed = () => {} }) {
+    Object.assign(this, { servers, save, lock, checkUrl, node, open, changed });
   }
 
   start() { for (const s of this.servers()) if (s.on) this.#connect(s); }
@@ -233,7 +235,17 @@ export class Mcp {
   async #open(s, r, provider) {
     const secret = this.#secret(s);
     if (!s.url) {
-      const transport = new StdioClientTransport({ command: s.command, args: s.args, env: { ...getDefaultEnvironment(), ...secret.env }, stderr: 'pipe' });
+      const env = { ...getDefaultEnvironment(), ...secret.env };
+      const js = needsNode(s.command, s.args);
+      if (js && process.platform === 'win32' && !await which(js, env)) {
+        r.status = 'node';
+        this.changed();
+        env.PATH = [await this.node.get(), env.PATH].filter(Boolean).join(path.delimiter);
+        if (this.#live.get(s.id) !== r) throw new Error('Cancelled.');
+        r.status = 'starting';
+        this.changed();
+      } else if (!await which(s.command, env)) throw Object.assign(new Error('not found'), { code: 'ENOENT' });
+      const transport = new StdioClientTransport({ command: s.command, args: s.args, env, stderr: 'pipe' });
       transport.stderr?.on('data', (d) => { r.log = (r.log + d).slice(-4000); });
       return this.#attach(s, r, transport);
     }
@@ -285,6 +297,7 @@ export class Mcp {
       if (/^uvx?(\.\w+)?$/i.test(s.command)) return 'This server needs uv. Install it from https://docs.astral.sh/uv, then restart this app.';
       return `${s.command} wasn't found on this computer.`;
     }
+    if (/Node\.js/.test(err.message)) return err.message;
     if (!s.url) return `It didn't start. ${err.message}${this.#tail(r)}`;
     if (err.message === 'fetch failed') return 'Its address can\'t be reached.';
     return `It didn't connect. ${err.message.slice(0, 300)}`;

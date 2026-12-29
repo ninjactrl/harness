@@ -43,7 +43,7 @@ In a chat with a folder, a model can read, search and edit files and run command
 
 [MCP servers](https://modelcontextprotocol.io) add more. Under **Settings**, **Tools**, paste any of these:
 
-- A command, like `npx -y @playwright/mcp@latest`. Servers that use `npx` need [Node.js](https://nodejs.org).
+- A command, like `npx -y @playwright/mcp@latest`. Servers that use `npx` need [Node.js](https://nodejs.org). If you don't have it, the app downloads its own copy the first time, checks it against a known fingerprint, and uses it only for these servers.
 - A web address. If the service wants you to sign in, press **Sign in** and your browser opens.
 - The JSON from the server's page, with its keys:
 

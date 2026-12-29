@@ -8,6 +8,7 @@ import { promises as fs } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Harness } from '../src/core/harness.js';
 import { parseServers, splitCommand } from '../src/core/mcp.js';
+import { needsNode } from '../src/core/node.js';
 import { isPrivate, pageText } from '../src/core/web.js';
 
 const lock = { available: () => true, encrypt: (s) => Buffer.from(s).toString('base64'), decrypt: (s) => Buffer.from(s, 'base64').toString() };
@@ -265,4 +266,24 @@ test('web pages are read as text, and addresses on the own network are pointed o
   assert.equal(pageText('a<br>b &#8364; &#x110000000;'), 'a\nb € &#x110000000;');
   for (const u of ['http://127.0.0.1', 'http://[::1]/', 'http://192.168.1.1', 'http://[::ffff:10.0.0.1]/', 'http://2130706433/']) assert.equal(await isPrivate(u), true, u);
   assert.equal(await isPrivate('http://8.8.8.8'), false);
+});
+
+test('commands that come with Node.js are recognised', () => {
+  assert.equal(needsNode('npx', ['-y', 'x']), 'npx');
+  assert.equal(needsNode('cmd', ['/c', 'npx.cmd', 'x']), 'npx');
+  assert.equal(needsNode('C:\\tools\\node.exe', ['x']), null);
+  assert.equal(needsNode('uvx', ['node']), null);
+});
+
+test('without Node.js on the computer, the app gets its own copy and an npx server runs', { skip: !(process.env.REAL_TUNNEL && process.platform === 'win32') }, async (t) => {
+  const { h, last, id } = await setup(t, [{ call: ['demo__echo', { message: 'own node' }] }, { text: 'ok' }]);
+  const before = process.env.PATH;
+  process.env.PATH = `${process.env.SystemRoot}\\System32;${process.env.SystemRoot}`;
+  t.after(() => { process.env.PATH = before; });
+  await h.mcp.add('npx -y @modelcontextprotocol/server-everything@2.5.1', 'Demo');
+  assert.equal(status(h), 'starting');
+  await until(() => ['on', 'error'].includes(status(h)), 240);
+  assert.equal(h.state().mcp[0].error, null);
+  await h.send(id, 'go', NANO);
+  assert.match(last(id).output, /own node/);
 });

@@ -505,7 +505,7 @@ async function drawChoices() {
 
 // ---- tools and MCP servers
 
-const STATUS = { on: 'Connected', starting: 'Starting. The first time can take a few minutes.', signin: 'Needs you to sign in', off: 'Turned off' };
+const STATUS = { on: 'Connected', starting: 'Starting. The first time can take a few minutes.', node: 'Getting Node.js, about 35 MB. This happens once.', signin: 'Needs you to sign in', off: 'Turned off' };
 async function drawServers() {
   const box = document.getElementById('servers');
   if (!box) return;
@@ -536,7 +536,7 @@ function toolsPage(redo) {
         el('p', { textContent: 'Paste a command, a web address, or the JSON config from the server\'s page:' }), text,
         el('div', { className: 'row' }, name, el('button', { className: 'primary', textContent: 'Add server' })),
         el('div', { className: 'row' }, el('small', { textContent: 'Try one:' }), fill('Web browser', 'npx -y @playwright/mcp@latest'), fill('Coding docs', 'npx -y @upstash/context7-mcp')),
-        el('p', { className: 'warn', textContent: 'A server that starts with a command runs as a program with full access to this computer. Only add ones you trust. Commands with npx need Node.js.' }))),
+        el('p', { className: 'warn', textContent: 'A server that starts with a command runs as a program with full access to this computer. Only add ones you trust. If it needs Node.js and you don\'t have it, the app gets its own copy.' }))),
     el('section', {}, el('h3', { textContent: 'Built in' }), el('p', { textContent: 'In a chat with a folder: list, read, search, write and edit files, and run commands. In every chat: read web pages. The app asks first, depending on the permission you pick below the message box.' })),
     state.allowed.length > 0 && el('section', {}, el('h3', { textContent: 'Always allowed' }), el('p', { textContent: 'These run without asking.' }),
       ...state.allowed.map((t) => el('div', { className: 'row device' }, el('span', { textContent: toolLabel(t) }), el('button', { type: 'button', className: 'quiet', textContent: 'Ask again', onclick: redo(() => call('askAgain', t)) })))),
