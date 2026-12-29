@@ -74,10 +74,11 @@ async function openChat(id) {
   cards.clear();
   log.replaceChildren();
   $('title').textContent = chat.title;
-  $('where').textContent = chat.folder ?? 'This chat can\'t see your files';
+  $('where').textContent = chat.folder ?? 'No folder open';
+  $('add-folder').hidden = Boolean(chat.folder) || Boolean(state.remote);
   $('composer').hidden = false;
   showUsage();
-  if (!chat.messages.length) log.append(el('div', { className: 'empty' }, el('p', { textContent: chat.folder ? `Ready to work in ${folderName(chat.folder)}. Changes and commands wait for your OK unless you choose otherwise below.` : 'Ask anything. To work on files, start a chat in a folder instead.' })));
+  if (!chat.messages.length) log.append(el('div', { className: 'empty' }, el('p', { textContent: chat.folder ? `Ready to work in ${folderName(chat.folder)}. Changes and commands wait for your OK unless you choose otherwise below.` : 'Ask anything. To let the model work on files and run commands, open a folder. You can do that now or later in this chat.' })));
   for (const m of chat.messages) addMessage(m);
   for (const e of chat.waiting) showAsk(e);
   setRunning(chat.running);
@@ -91,11 +92,12 @@ function welcome() {
   $('where').textContent = '';
   $('usage').textContent = '';
   $('composer').hidden = true;
+  $('add-folder').hidden = true;
   const connected = state.remote || state.providers.some((p) => p.hasKey);
   log.replaceChildren(el('div', { className: 'empty' },
     el('h2', { textContent: connected ? 'Start a chat' : 'Connect a model' }),
     el('p', { textContent: connected ? 'Open a folder to work on its files, or start a chat without files.' : 'Add a key for Claude, NanoGPT or another service in Settings. If Ollama is running on this computer, it works right away with no key.' }),
-    el('button', { className: 'primary', textContent: connected ? 'New chat in a folder' : 'Open Settings', onclick: connected ? $('new-folder').onclick : openSettings })));
+    el('button', { className: 'primary', textContent: connected ? 'New chat in a folder' : 'Open Settings', onclick: connected ? $('new-folder').onclick : () => $('open-settings').click() })));
 }
 
 const showUsage = () => { const u = chat.usage; $('usage').textContent = u.input + u.output ? `${short(u.input)} tokens in, ${short(u.output)} out` : ''; };
@@ -140,9 +142,12 @@ function addMessage(m) {
 const LABEL = {
   list_files: (i) => ['Looked in', i.path], read_file: (i) => ['Read', i.path], search_files: (i) => ['Searched for', i.text],
   write_file: (i) => ['Write', i.path], edit_file: (i) => ['Edit', i.path], run_command: (i) => ['Run', i.command],
+  read_web_page: (i) => ['Read page', i.url],
 };
+/** Tools of MCP servers are called server__tool. */
+const toolLabel = (name) => name.replace('__', ': ').replaceAll('_', ' ');
 function addCall(c) {
-  const [verb, what] = LABEL[c.name]?.(c.input) ?? [c.name, JSON.stringify(c.input)];
+  const [verb, what] = LABEL[c.name]?.(c.input) ?? [toolLabel(c.name), JSON.stringify(c.input)];
   const card = el('div', { className: 'call' }, el('div', { className: 'call-head' }, el('span', { textContent: verb }), el('code', { textContent: String(what ?? '').slice(0, 400) }), el('em', { textContent: '' })));
   cards.set(c.id, put(card));
   return card;
@@ -175,14 +180,15 @@ function showResult(r) {
 function showAsk(e) {
   const card = cards.get(e.call.id) ?? addCall(e.call);
   card.querySelector('.ask')?.remove();
-  const answer = (yes) => attempt(() => call('approve', e.id, yes));
-  const known = LABEL[e.call.name];
+  const answer = (yes, always) => attempt(() => call('approve', e.id, yes, always));
+  const command = e.call.name === 'run_command';
+  const input = command ? e.call.input.command : e.call.name in LABEL ? null : JSON.stringify(e.call.input, null, 2);
   card.append(el('div', { className: 'ask' },
     e.warning && el('p', { className: 'warn', textContent: e.warning }),
     e.change && changes(e.change),
-    e.kind === 'command' && el('pre', { textContent: known ? e.call.input.command : JSON.stringify(e.call.input, null, 2) }),
-    el('p', { textContent: e.change ? 'Make this change?' : e.kind === 'command' ? (known ? 'Run this command? Commands can reach beyond the project folder.' : 'Run this plugin tool?') : 'Allow this?' }),
-    el('div', { className: 'row' }, el('button', { className: 'primary', textContent: 'Allow', onclick: answer(true) }), el('button', { className: 'quiet', textContent: 'Don\'t allow', onclick: answer(false) }))));
+    input && el('pre', { textContent: input }),
+    el('p', { textContent: e.change ? 'Make this change?' : command ? 'Run this command? Commands can reach beyond the project folder.' : e.server ? `Let ${e.server} do this?` : e.call.name === 'read_web_page' ? 'Open this web page?' : e.kind === 'command' ? 'Run this plugin tool?' : 'Allow this?' }),
+    el('div', { className: 'row' }, el('button', { className: 'primary', textContent: 'Allow', onclick: answer(true) }), e.always && !state.remote && el('button', { className: 'quiet', textContent: 'Always allow', title: 'Stop asking for this tool, in every chat', onclick: answer(true, true) }), el('button', { className: 'quiet', textContent: 'Don\'t allow', onclick: answer(false) }))));
   card.scrollIntoView({ block: 'nearest' });
 }
 
@@ -210,6 +216,7 @@ function paint() {
 
 window.harness.onEvent((e) => {
   if (e.type === 'phone') { if (e.error) toast(e.error); if ($('settings').open) drawPhone(); return; }
+  if (e.type === 'mcp') { if (e.error) toast(e.error); if ($('settings').open) attempt(drawServers)(); return; }
   // The phone was asleep or out of reach, so show what happened meanwhile.
   if (e.type === 'back') { attempt(() => (chatId ? openChat(chatId) : refresh()))(); return; }
   if (e.type === 'done' || (e.type === 'message' && !state.chats.some((c) => c.id === e.chat))) refresh();
@@ -340,6 +347,7 @@ function modelForm(p, m, why) {
   const context = number('context');
   const longest = number('maxOutput');
   const image = el('input', { type: 'checkbox', checked: m.images });
+  const tools = el('input', { type: 'checkbox', checked: m.tools });
   const done = async () => { editing = null; lists.set(p.id, await call('models', p.id)); drawModels(); };
   const form = el('form', { className: 'model-form' },
     why && el('p', { className: 'warn', textContent: why }),
@@ -348,12 +356,13 @@ function modelForm(p, m, why) {
     el('fieldset', {}, el('legend', { textContent: 'Input types' }),
       el('label', {}, el('input', { type: 'checkbox', checked: true, disabled: true }), 'Text'),
       el('label', {}, image, 'Image')),
+    el('label', { className: 'choice' }, tools, 'Tools: files, commands and MCP servers'),
     el('div', { className: 'row' }, el('button', { className: 'primary', textContent: 'Save' }),
       el('button', { type: 'button', className: 'quiet', textContent: 'Cancel', onclick: () => { editing = null; drawModels(); } }),
       el('button', { type: 'button', className: 'quiet', textContent: m.added ? 'Remove model' : 'Reset', onclick: attempt(async () => { await call('setModel', p.id, m.id, null); await done(); }) })));
   form.onsubmit = attempt(async (e) => {
     e.preventDefault();
-    await call('setModel', p.id, m.id, { context: count(context.value), maxOutput: count(longest.value), ...((image.checked !== m.images) && { images: image.checked }) });
+    await call('setModel', p.id, m.id, { context: count(context.value), maxOutput: count(longest.value), ...((image.checked !== m.images) && { images: image.checked }), ...((tools.checked !== m.tools) && { tools: tools.checked }) });
     if (why) $('models').close();
     await done();
   });
@@ -379,10 +388,12 @@ function drawModels() {
     if (!list) box.append(el('p', { textContent: 'Looking for models' }));
     else if (list instanceof Error) box.append(el('p', { textContent: list.message }));
     else {
-      const found = list.filter((m) => `${m.name} ${m.id}`.toLowerCase().includes(want));
+      const on = list.filter((m) => m.on || (editing?.provider === p.id && editing.id === m.id));
+      if (list.length && !on.length) return null;
+      const found = on.filter((m) => `${m.name} ${m.id}`.toLowerCase().includes(want));
       if (!found.length) box.append(el('p', { textContent: want ? 'No match' : p.id === 'ollama' ? 'No models yet. Get one with "ollama pull" first.' : 'No models found' }));
       for (const m of found.slice(0, 300)) {
-        const about = [m.context && `${short(m.context)} context`, m.images && 'sees images', !m.tools && 'can\'t use files'].filter(Boolean).join(', ');
+        const about = [m.context && `${short(m.context)} context`, m.images && 'sees images', !m.tools && 'no tools'].filter(Boolean).join(', ');
         const open = editing?.provider === p.id && editing.id === m.id;
         const pick = el('button', { className: 'pick', onclick: attempt(async () => { await call('set', { model: { provider: p.id, id: m.id } }); $('models').close(); await refresh(); $('input').focus(); }) },
           el('span', { textContent: m.name }), el('small', { textContent: about }));
@@ -396,10 +407,12 @@ function drawModels() {
         el('form', { className: 'row', onsubmit: attempt(async (e) => { e.preventDefault(); await call('setModel', p.id, id.value, { added: true }); lists.set(p.id, await call('models', p.id)); drawModels(); }) }, id, el('button', { className: 'quiet', textContent: 'Add' }))));
     }
     return box;
-  }));
+  }).filter(Boolean));
+  if (!$('model-list').childElementCount) $('model-list').append(el('p', { textContent: 'Every model is turned off.' }));
 }
 $('find').oninput = drawModels;
 $('model').onclick = attempt(() => openModels());
+$('choose').onclick = attempt(async () => { $('models').close(); await openSettings('models'); });
 
 // ---- settings
 
@@ -449,10 +462,100 @@ async function drawPhone() {
   box.replaceChildren(...parts);
 }
 
-async function openSettings() { await drawSettings(); if (!$('settings').open) $('settings').showModal(); }
+// ---- choosing which models are listed
+
+const switches = new Map();
+/** Every service's models with a switch each, so long lists can be cut down to the ones in use. */
+async function drawChoices() {
+  const box = document.getElementById('choices');
+  if (!box) return;
+  const find = el('input', { type: 'search', placeholder: 'Search all models', ariaLabel: 'Search all models' });
+  const groups = el('div', {});
+  box.replaceChildren(el('p', { textContent: 'Models you turn off no longer show in the model list. To switch the model you are using, press its name below the message box.' }), find, groups);
+  const draw = () => {
+    const want = find.value.toLowerCase();
+    const open = new Set([...groups.querySelectorAll('details[open]')].map((d) => d.dataset.id));
+    groups.replaceChildren(...state.providers.filter((p) => usable(p) || Array.isArray(switches.get(p.id))).map((p) => {
+      const list = switches.get(p.id);
+      if (!Array.isArray(list)) return el('section', {}, el('h3', { textContent: p.name }), el('p', { textContent: list ? list.message : 'Looking for models' }));
+      const flip = async (id, on) => { await call('showModel', p.id, id, on); switches.set(p.id, await call('models', p.id)); await refresh(); };
+      const count = el('small', {});
+      const tally = () => { count.textContent = `${switches.get(p.id).filter((m) => m.on).length} of ${list.length} on`; };
+      tally();
+      const found = list.filter((m) => `${m.name} ${m.id}`.toLowerCase().includes(want));
+      const details = el('details', { className: 'group', open: open.has(p.id) || Boolean(want && found.length) }, el('summary', {}, el('b', { textContent: p.name }), count),
+        el('div', { className: 'row' }, ...[['Turn all on', true], ['Turn all off', false]].map(([textContent, on]) => el('button', { type: 'button', className: 'quiet', textContent, ariaLabel: `${textContent}: ${p.name}`, onclick: attempt(async () => { await flip(null, on); draw(); }) }))),
+        ...found.map((m) => {
+          const sw = el('input', { type: 'checkbox', checked: m.on });
+          sw.onchange = attempt(async () => { try { await flip(m.id, sw.checked); } finally { sw.checked = switches.get(p.id).find((x) => x.id === m.id)?.on ?? sw.checked; tally(); } });
+          return el('label', { className: 'choice' }, sw, el('span', { textContent: m.name }));
+        }));
+      details.dataset.id = p.id;
+      return details;
+    }));
+    if (!groups.childElementCount) groups.append(el('p', { textContent: 'Connect a service first.' }));
+  };
+  find.oninput = draw;
+  draw();
+  await Promise.all(state.providers.filter((p) => usable(p) || p.id === 'claude').map(async (p) => {
+    try { switches.set(p.id, await call('models', p.id)); } catch (err) { switches.set(p.id, err); }
+    draw();
+  }));
+}
+
+// ---- tools and MCP servers
+
+const STATUS = { on: 'Connected', starting: 'Starting. The first time can take a few minutes.', signin: 'Needs you to sign in', off: 'Turned off' };
+async function drawServers() {
+  const box = document.getElementById('servers');
+  if (!box) return;
+  state = await call('state');
+  const open = new Set([...box.querySelectorAll('details[open]')].map((d) => d.dataset.id));
+  const button = (textContent, name, onclick) => el('button', { type: 'button', className: 'quiet', textContent, ariaLabel: `${textContent}: ${name}`, onclick: attempt(onclick) });
+  box.replaceChildren(...state.mcp.map((s) => {
+    const row = el('div', { className: 'row' });
+    if (s.status === 'signin') row.append(el('button', { type: 'button', className: 'primary', textContent: 'Sign in', onclick: attempt(async () => { await call('mcpSignIn', s.id); toast('Your browser should have opened. Sign in there, then come back.'); }) }));
+    if (s.status === 'error') row.append(button('Try again', s.name, () => call('mcpRetry', s.id)));
+    row.append(button(s.on ? 'Turn off' : 'Turn on', s.name, () => call('mcpOn', s.id, !s.on)), button('Remove', s.name, async () => { if (confirm(`Remove ${s.name}? Its saved keys and sign-in are deleted too.`)) await call('mcpRemove', s.id); }));
+    const tools = el('details', { className: 'group', open: open.has(s.id) }, el('summary', {}, el('b', { textContent: 'Tools' }), el('small', { textContent: `${s.tools.filter((t) => t.on).length} of ${s.tools.length} on` })),
+      ...s.tools.map((t) => el('label', { className: 'choice' }, el('input', { type: 'checkbox', checked: t.on, onchange: attempt((e) => call('mcpTool', s.id, t.name, e.target.checked)) }), el('span', {}, el('b', { textContent: t.name }), el('small', { textContent: t.description })))));
+    tools.dataset.id = s.id;
+    return el('div', { className: 'server' }, el('div', { className: 'server-head' }, el('b', { textContent: s.name }), el('span', { className: `dot ${s.status}`, textContent: s.status === 'error' ? 'Not working' : STATUS[s.status] })),
+      el('code', { textContent: s.what }), s.error && el('p', { className: 'warn', textContent: s.error }), s.tools.length ? tools : null, row);
+  }));
+}
+function toolsPage(redo) {
+  const text = el('textarea', { rows: 3, ariaLabel: 'Command, web address or JSON config', placeholder: 'npx -y @playwright/mcp@latest', spellcheck: false });
+  const name = el('input', { placeholder: 'Name (optional)', ariaLabel: 'Server name' });
+  const fill = (label, command) => el('button', { type: 'button', className: 'quiet', textContent: label, onclick: () => { text.value = command; text.focus(); } });
+  return [
+    el('section', {}, el('h3', { textContent: 'MCP servers' }),
+      el('p', { textContent: 'MCP servers give every model more tools, like a web browser, a database or your apps. They work in all your chats, old ones too.' }),
+      el('div', { id: 'servers' }),
+      el('form', { className: 'add-server', onsubmit: redo(async (e) => { e.preventDefault(); await call('mcpAdd', text.value, name.value); }) },
+        el('p', { textContent: 'Paste a command, a web address, or the JSON config from the server\'s page:' }), text,
+        el('div', { className: 'row' }, name, el('button', { className: 'primary', textContent: 'Add server' })),
+        el('div', { className: 'row' }, el('small', { textContent: 'Try one:' }), fill('Web browser', 'npx -y @playwright/mcp@latest'), fill('Coding docs', 'npx -y @upstash/context7-mcp')),
+        el('p', { className: 'warn', textContent: 'A server that starts with a command runs as a program with full access to this computer. Only add ones you trust. Commands with npx need Node.js.' }))),
+    el('section', {}, el('h3', { textContent: 'Built in' }), el('p', { textContent: 'In a chat with a folder: list, read, search, write and edit files, and run commands. In every chat: read web pages. The app asks first, depending on the permission you pick below the message box.' })),
+    state.allowed.length > 0 && el('section', {}, el('h3', { textContent: 'Always allowed' }), el('p', { textContent: 'These run without asking.' }),
+      ...state.allowed.map((t) => el('div', { className: 'row device' }, el('span', { textContent: toolLabel(t) }), el('button', { type: 'button', className: 'quiet', textContent: 'Ask again', onclick: redo(() => call('askAgain', t)) })))),
+    el('section', {}, el('h3', { textContent: 'Plugins' }), el('p', { textContent: 'Plugins are small JavaScript files that add tools. They run with full access to this computer, so only add ones you trust.' }),
+      ...state.plugins.map((p) => el('p', { className: p.error ? 'warn' : 'status', textContent: p.error ? `${p.file}: ${p.error}` : `${p.name}: ${p.tools.join(', ')}` })),
+      el('div', { className: 'row' }, el('button', { className: 'quiet', textContent: 'Open plugin folder', onclick: attempt(() => call('openPlugins')) }), el('button', { className: 'quiet', textContent: 'Reload plugins', onclick: redo(() => call('reloadPlugins')) }))),
+  ];
+}
+
+const TABS = { services: 'Services', models: 'Models', tools: 'Tools', phone: 'Phone' };
+let tab = 'services';
+async function openSettings(to = 'services') { tab = to; await drawSettings(); $('settings-body').scrollTop = 0; if (!$('settings').open) $('settings').showModal(); }
 async function drawSettings() {
   await refresh();
   const redo = (fn) => attempt(async (...a) => { await fn(...a); await drawSettings(); });
+  $('tabs').replaceChildren(...Object.entries(TABS).map(([id, textContent]) => el('button', { textContent, ariaPressed: String(id === tab), onclick: attempt(() => openSettings(id)) })));
+  if (tab === 'models') { $('settings-body').replaceChildren(el('section', { id: 'choices' })); return drawChoices(); }
+  if (tab === 'tools') { $('settings-body').replaceChildren(...toolsPage(redo).filter(Boolean)); return drawServers(); }
+  if (tab === 'phone') { $('settings-body').replaceChildren(el('section', { id: 'phone' })); return drawPhone(); }
   const services = state.providers.map((p) => {
     const status = el('p', { className: 'status', textContent: p.hasKey ? 'Key saved' : p.needsKey ? 'No key yet' : 'No key needed' });
     const key = el('input', { type: 'password', autocomplete: 'off', spellcheck: false, placeholder: p.hasKey ? 'Type a new key to replace it' : p.needsKey ? 'Paste your key' : 'Key, if it needs one', ariaLabel: `${p.name} key` });
@@ -475,18 +578,14 @@ async function drawSettings() {
   memory.onchange = attempt(() => call('set', { ollamaContext: Number(memory.value) }));
   $('settings-body').replaceChildren(
     el('p', { textContent: 'Keys are locked with your Windows account and stay on this computer. Messages, and any files a model reads, go to the service you pick. With Ollama or LM Studio on this computer, they stay here.' }),
-    el('section', { id: 'phone' }),
     ...services,
     el('section', {}, el('h3', { textContent: 'Add another service' }), el('p', { textContent: 'Works with any service that offers an OpenAI-compatible address.' }),
       el('form', { className: 'row', onsubmit: redo((e) => { e.preventDefault(); return call('addProvider', { name: name.value, baseURL: url.value }); }) }, name, url, el('button', { className: 'primary', textContent: 'Add' }))),
-    el('section', {}, el('h3', { textContent: 'Ollama chat memory' }), el('p', { textContent: 'For models on your own computer. More lets a model remember longer chats, but needs more graphics memory. Lower it if Ollama is slow or runs out.' }), memory),
-    el('section', {}, el('h3', { textContent: 'Plugins' }), el('p', { textContent: 'Plugins add tools. They run with full access to this computer, so only add ones you trust. New ones work in new chats.' }),
-      ...state.plugins.map((p) => el('p', { className: p.error ? 'warn' : 'status', textContent: p.error ? `${p.file}: ${p.error}` : `${p.name}: ${p.tools.join(', ')}` })),
-      el('div', { className: 'row' }, el('button', { className: 'quiet', textContent: 'Open plugin folder', onclick: attempt(() => call('openPlugins')) }), el('button', { className: 'quiet', textContent: 'Reload plugins', onclick: redo(() => call('reloadPlugins')) }))));
-  await drawPhone();
+    el('section', {}, el('h3', { textContent: 'Ollama chat memory' }), el('p', { textContent: 'For models on your own computer. More lets a model remember longer chats, but needs more graphics memory. Lower it if Ollama is slow or runs out.' }), memory));
 }
-$('open-settings').onclick = attempt(openSettings);
-$('settings').addEventListener('close', () => { pairing = null; });
+$('open-settings').onclick = attempt(() => openSettings());
+$('add-folder').onclick = attempt(async () => { const f = await call('pickFolder'); if (f) { await call('openFolder', chatId, f); await openChat(chatId); } });
+$('settings').addEventListener('close', () => { pairing = null; $('settings-body').replaceChildren(); });
 
 for (const d of document.querySelectorAll('dialog')) d.querySelector('[data-close]').onclick = () => d.close();
 document.addEventListener('click', (e) => { const a = e.target.closest('a[href]'); if (a) { e.preventDefault(); call('openLink', a.href); } });
@@ -494,4 +593,5 @@ document.addEventListener('click', (e) => { const a = e.target.closest('a[href]'
 await refresh();
 document.body.classList.toggle('remote', Boolean(state.remote));
 $('open-settings').hidden = Boolean(state.remote);
+$('choose-box').hidden = Boolean(state.remote);
 if (state.chats[0]) await openChat(state.chats[0].id); else welcome();

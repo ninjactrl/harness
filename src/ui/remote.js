@@ -1,6 +1,6 @@
 // In the app, the window talks to the engine directly. On a phone, this does the same job over the web.
 const stopHere = (title, text) => {
-  document.body.innerHTML = '<main class="alone"><img src="logo.png" alt="" width="56" height="56"><h1></h1><p></p></main>';
+  document.body.innerHTML = '<main class="alone"><div class="brand"><img src="wordmark.png" alt="NinjaCtrl"><span>Harness</span></div><h1></h1><p></p></main>';
   document.querySelector('h1').textContent = title;
   document.querySelector('p').textContent = text;
   return new Promise(() => {});
@@ -23,7 +23,7 @@ if (!window.harness) {
     if (r.error) await stopHere('This phone wasn\'t added', r.error);
   }
   const first = await post('/api/call', { name: 'state' }).catch((err) => ({ error: err.message }));
-  if (first.status === 401) await stopHere('Link this phone', 'On your computer, open NinjaCtrl Harness, then Settings, then Add a phone, and scan the code with this phone\'s camera.');
+  if (first.status === 401) await stopHere('Link this phone', 'On your computer, open NinjaCtrl Harness, then Settings, Phone, Add a phone, and scan the code with this phone\'s camera.');
   if (first.error) await stopHere('Your computer isn\'t answering', first.error);
 
   let tell = () => {};

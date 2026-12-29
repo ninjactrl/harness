@@ -48,9 +48,9 @@ async function* walk(dir) {
   }
 }
 
-const clip = (s) => (s.length <= MAX_OUTPUT ? s : `${s.slice(0, MAX_OUTPUT / 3)}\n\n[... ${s.length - MAX_OUTPUT} characters left out ...]\n\n${s.slice(-MAX_OUTPUT * 2 / 3)}`);
+export const clip = (s) => (s.length <= MAX_OUTPUT ? s : `${s.slice(0, MAX_OUTPUT / 3)}\n\n[... ${s.length - MAX_OUTPUT} characters left out ...]\n\n${s.slice(-MAX_OUTPUT * 2 / 3)}`);
 
-function stopTree(child) {
+export function stopTree(child) {
   if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
   else { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ } }
 }
@@ -174,7 +174,8 @@ export function problem(tool, input) {
   for (const k of required) if (input[k] === undefined) return `"${k}" is missing.`;
   for (const [k, v] of Object.entries(input)) {
     const type = properties[k]?.type;
-    if (!type) { if (tool.input_schema.additionalProperties === false) return `"${k}" is not an option of ${tool.name}.`; continue; }
+    // Other people's tools may take several types here. Their server checks those.
+    if (!type || Array.isArray(type)) { if (type) continue; if (tool.input_schema.additionalProperties === false) return `"${k}" is not an option of ${tool.name}.`; continue; }
     const ok = type === 'integer' ? Number.isInteger(v) : type === 'array' ? Array.isArray(v) : type === 'number' ? typeof v === 'number' : type === 'object' ? v !== null && typeof v === 'object' : typeof v === type;
     if (!ok) return `"${k}" must be of type ${type}.`;
   }

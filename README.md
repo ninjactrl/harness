@@ -4,6 +4,7 @@ A Windows app for putting AI models to work on your own files. Use Claude, Ollam
 
 ## What it does
 
+- Connects MCP servers, so every model can use their tools.
 - Opens a folder and lets the model read, search and edit its files and run PowerShell commands.
 - Shows each change before it happens and asks first. You choose how much it may do alone.
 - Undoes any file change with one click.
@@ -21,6 +22,8 @@ A Windows app for putting AI models to work on your own files. Use Claude, Ollam
 
 ## Images and model settings
 
+Services can list hundreds of models. Under **Settings**, **Models**, turn off the ones you don't use.
+
 Attach pictures with **Attach image**, or paste or drop them into a chat. The app shrinks large ones first.
 
 Many services don't say which of their models can see images, so those start as text only. To change that, open the model list and press the gear beside a model:
@@ -30,19 +33,36 @@ Many services don't say which of their models can see images, so those start as 
 | Context window | How much of the chat the model can keep in mind, like `128K` |
 | Max output tokens | The longest answer it may give |
 | Input types | **Text** is always on. Turn on **Image** if the model can see pictures. |
+| Tools | Whether the model gets files, commands and MCP servers |
 
 Leave a number empty to use what the service says. Turning on **Image** doesn't teach a text-only model to see: the service will refuse the picture. Claude reports its own settings, so it has no gear. **Add a model that isn't listed** takes a model's ID.
+
+## Tools and MCP servers
+
+In a chat with a folder, a model can read, search and edit files and run commands. In any chat it can read web pages. A chat that started without a folder can get one later with **Open a folder**.
+
+[MCP servers](https://modelcontextprotocol.io) add more. Under **Settings**, **Tools**, paste any of these:
+
+- A command, like `npx -y @playwright/mcp@latest`. Servers that use `npx` need [Node.js](https://nodejs.org).
+- A web address. If the service wants you to sign in, press **Sign in** and your browser opens.
+- The JSON from the server's page, with its keys:
+
+```json
+{ "mcpServers": { "example": { "command": "npx", "args": ["-y", "some-server"], "env": { "API_KEY": "your key" } } } }
+```
+
+The app asks before each use. **Always allow** stops the question for that one tool, and **Settings**, **Tools** takes it back. Keys and sign-ins are locked with your Windows account. A server that starts with a command is a program with full access to your computer, so only add ones you trust.
 
 ## Use it from your phone
 
 The app can give itself a web address on your own domain, through a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/). You need a domain on Cloudflare. The free plan is enough.
 
-1. Open **Settings** and choose **Link Cloudflare**. Your browser opens.
+1. Open **Settings**, **Phone** and choose **Link Cloudflare**. Your browser opens.
 2. Sign in, pick your domain and choose **Authorize**. The app makes the tunnel and the address, like `harness.your-domain.com`.
 3. Choose **Add a phone** and scan the code with your phone's camera.
 
 - The address is public, but only phones you add can use it. Each code works once, for 10 minutes. Remove a lost phone in **Settings**.
-- A phone can chat, approve changes and commands, and start chats in folders you have already used. It can't see or change keys, addresses or plugins, or turn on full access.
+- A phone can chat, approve changes and commands, and start chats in folders you have already used. It can't see or change keys, addresses, MCP servers or plugins, or turn on full access.
 - The app opens no ports on your network. Traffic passes through Cloudflare, which could technically read it, as with any site it hosts.
 - The computer must be on, awake and signed in to Windows.
 - The app downloads Cloudflare's `cloudflared` program the first time and checks it against a known fingerprint.
@@ -60,7 +80,7 @@ File tools can't leave the project folder, and reading files like `.env` always 
 
 ## Plugins
 
-A plugin adds tools. Put a `.mjs` file in the plugin folder (**Settings**, **Open plugin folder**) and start a new chat:
+A plugin adds tools. Put a `.mjs` file in the plugin folder (**Settings**, **Tools**, **Open plugin folder**) and press **Reload plugins**:
 
 ```js
 export default {
@@ -88,11 +108,11 @@ npm test         # test the engine
 npm run dist     # build the Windows installer, on Windows
 ```
 
-`src/core` is the engine, `src/core/providers` has one file per kind of service, `src/core/remote.js` is phone access, and `src/ui` is the window.
+`src/core` is the engine, `src/core/providers` has one file per kind of service, `src/core/mcp.js` connects MCP servers, `src/core/remote.js` is phone access, and `src/ui` is the window.
 
 To release, change `version` in `package.json` and push to `main`. GitHub tests the app on Windows and publishes it under **Releases**.
 
 ## Known limits
 
-- Pictures can be attached to a message, but a model can't open picture files in the project folder by itself. PDFs can't be attached yet.
+- Pictures can be attached to a message, but a model can't open picture files in the project folder by itself. PDFs can't be attached yet. Pictures that an MCP server returns aren't passed to the model.
 - The app isn't signed, so Windows shows a warning the first time it opens.

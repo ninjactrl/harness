@@ -10,7 +10,7 @@ const TUNNEL = {
   url: 'https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-windows-amd64.exe',
   sha256: '6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264',
 };
-const PAGES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/remote.js': ['remote.js', 'text/javascript'], '/markdown.js': ['markdown.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/logo.png': ['logo.png', 'image/png'] };
+const PAGES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/remote.js': ['remote.js', 'text/javascript'], '/markdown.js': ['markdown.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/logo.png': ['logo.png', 'image/png'], '/wordmark.png': ['wordmark.png', 'image/png'] };
 const COOKIE = '__Host-harness';
 const PAIR_MINUTES = 10;
 const MAX_BODY = 60e6;
@@ -29,7 +29,7 @@ export function phoneCalls(harness) {
   return {
     state: () => {
       const s = harness.state();
-      return { remote: true, folders: folders(), settings: s.settings, chats: s.chats, plugins: [], providers: s.providers.map(({ id, name, type, needsKey, hasKey }) => ({ id, name, type, needsKey, hasKey })) };
+      return { remote: true, folders: folders(), settings: s.settings, chats: s.chats, plugins: [], mcp: [], allowed: [], providers: s.providers.map(({ id, name, type, needsKey, hasKey }) => ({ id, name, type, needsKey, hasKey })) };
     },
     set: ({ model, effort, mode }) => harness.set({ model, effort, mode: safe(mode) }),
     models: (id) => harness.models(id),

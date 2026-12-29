@@ -12,14 +12,14 @@
 </head>
 <body>
 <nav aria-label="Chats">
-  <div class="brand"><img src="logo.png" alt="" width="30" height="30"><b>NinjaCtrl</b> Harness</div>
+  <div class="brand"><img src="wordmark.png" alt="NinjaCtrl"><span>Harness</span></div>
   <button id="new-folder" class="primary">New chat in a folder</button>
   <button id="new-plain" class="quiet">New chat without files</button>
   <ul id="chats"></ul>
   <button id="open-settings" class="quiet">Settings</button>
 </nav>
 <main>
-  <header><button id="menu" class="quiet" aria-label="Chats" aria-expanded="false">☰</button><div><h1 id="title"></h1><p id="where"></p></div><p id="usage"></p></header>
+  <header><button id="menu" class="quiet" aria-label="Chats" aria-expanded="false">☰</button><div><h1 id="title"></h1><p id="where"></p></div><button id="add-folder" class="quiet" hidden>Open a folder</button><p id="usage"></p></header>
   <div id="log" tabindex="0" aria-label="Conversation"></div>
   <form id="composer">
     <label class="hidden" for="input">Message</label>
@@ -47,6 +47,7 @@
   <div class="bar"><h2 id="models-title">Pick a model</h2><button class="quiet" data-close>Close</button></div>
   <input id="find" type="search" placeholder="Search models" aria-label="Search models">
   <div id="model-list"></div>
+  <div class="foot" id="choose-box"><button id="choose" class="quiet">Turn models on or off</button></div>
 </dialog>
 <dialog id="folders" aria-labelledby="folders-title">
   <div class="bar"><h2 id="folders-title">Pick a folder</h2><button class="quiet" data-close>Close</button></div>
@@ -54,6 +55,7 @@
 </dialog>
 <dialog id="settings" aria-labelledby="settings-title">
   <div class="bar"><h2 id="settings-title">Settings</h2><button class="quiet" data-close>Close</button></div>
+  <div id="tabs" role="group" aria-label="Settings pages"></div>
   <div id="settings-body"></div>
 </dialog>
 <div id="toast" role="status"></div>

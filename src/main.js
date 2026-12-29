@@ -35,7 +35,17 @@ const calls = {
   send: (id, text, options) => { harness.send(id, text, options); },
   stop: (id) => harness.stop(id),
   setMode: (id, mode) => harness.setMode(id, mode),
-  approve: (id, yes) => harness.approve(id, yes),
+  approve: (id, yes, always) => harness.approve(id, yes, always),
+  showModel: (provider, id, on) => harness.showModel(provider, id, on),
+  openFolder: (id, folder) => harness.openFolder(id, folder),
+  askAgain: (tool) => harness.askAgain(tool),
+  mcpAdd: (text, name) => harness.mcp.add(text, name),
+  mcpRemove: (id) => harness.removeServer(id),
+  mcpOn: (id, on) => harness.mcp.setOn(id, on),
+  mcpTool: (id, tool, on) => harness.mcp.setTool(id, tool, on),
+  mcpRetry: (id) => { harness.mcp.retry(id); },
+  // Signing in waits for the person in their browser.
+  mcpSignIn: (id) => { harness.mcp.signIn(id).catch((err) => { if (err.message !== 'Cancelled.') tell({ type: 'mcp', error: err.message }); }); },
   undo: (chat, id) => harness.undo(chat, id),
   pickFolder: async () => (await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] })).filePaths[0] ?? null,
   phone: () => remote.state(),
@@ -106,6 +116,7 @@ async function start() {
       decrypt: (s) => safeStorage.decryptString(Buffer.from(s, 'base64')),
     },
     emit: (event) => { tell(event); remote?.send(event); },
+    open: (url) => shell.openExternal(url),
     fetch: (url, options) => net.fetch(url, { ...options, credentials: 'omit' }),
   });
   await harness.start();
@@ -122,7 +133,7 @@ async function start() {
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', show);
-  app.on('before-quit', () => { quitting = true; remote?.stop(); });
+  app.on('before-quit', () => { quitting = true; remote?.stop(); harness?.close(); });
   app.on('window-all-closed', () => app.quit());
   // Not a top-level await: Electron waits for this file to finish before it reports ready.
   app.whenReady().then(start).catch((err) => { dialog.showErrorBox('NinjaCtrl Harness could not start', err.message); app.quit(); });

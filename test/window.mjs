@@ -22,6 +22,8 @@ const replies = [
   { calls: [['run_command', { command: 'echo checked' }]] },
   { text: '## Fixed\n\nThe heading said **Welcom**. It now says:\n\n```html\n<h1>Welcome to the shop</h1>\n```\n\n- One file changed\n- <img src=x onerror=alert(1)> stays text' },
   { text: 'It is a green square.' },
+  { calls: [['demo__echo', { message: 'hello' }]] },
+  { text: 'The server answered.' },
   { calls: [['run_command', { command: 'echo from-phone' }]] },
   { text: 'Ran it from your phone.' },
 ];
@@ -30,7 +32,7 @@ const server = http.createServer(async (req, res) => {
   let body = '';
   for await (const c of req) body += c;
   if (req.url === '/api/chat') asked.push(JSON.parse(body));
-  if (req.url === '/api/tags') return res.end(JSON.stringify({ models: [{ name: 'qwen3-coder:30b' }] }));
+  if (req.url === '/api/tags') return res.end(JSON.stringify({ models: [{ name: 'qwen3-coder:30b' }, { name: 'llama-old' }] }));
   if (req.url === '/api/show') return res.end(JSON.stringify({ capabilities: ['completion', 'tools'], model_info: { 'q.context_length': 262144 } }));
   const r = replies.shift();
   for (const w of (r.text ?? '').match(/.{1,12}/gs) ?? []) res.write(`${JSON.stringify({ message: { content: w } })}\n`);
@@ -50,6 +52,7 @@ watch();
 async function phone() {
   if (process.platform === 'linux') await app.evaluate(({ safeStorage }) => safeStorage.setUsePlainTextEncryption(true));
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Phone', exact: true }).click();
   await page.getByRole('button', { name: 'Link Cloudflare' }).waitFor();
   await shot('10-link');
   await page.getByRole('button', { name: 'Link Cloudflare' }).click();
@@ -82,6 +85,9 @@ async function phone() {
     if (shots) await p.screenshot({ path: path.join(shots, '12-stranger.png') });
     await p.goto('about:blank');
     await p.goto(at + link.hash);
+    await p.getByText('The server answered.').waitFor();
+    await p.getByRole('button', { name: 'Chats' }).click();
+    await p.locator('#chats .chat').nth(1).click();
     await p.getByText('It is a green square.').waitFor();
     assert.equal(new URL(p.url()).hash, '');
     await page.getByText(/^iPhone, added/).waitFor();
@@ -110,6 +116,40 @@ async function phone() {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
     assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isVisible()), false);
   } finally { await browser.close(); edge.closeAllConnections(); edge.close(); }
+}
+/** Turns models off and on, connects a real MCP server, and uses it in a chat that then gets a folder. */
+async function toolsAndModels() {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Models', exact: true }).click();
+  await page.locator('.group summary').filter({ hasText: 'Ollama' }).click();
+  await page.getByLabel('llama-old').uncheck();
+  await page.getByText('1 of 2 on').waitFor();
+  await shot('20-models');
+  await page.getByRole('button', { name: 'Tools', exact: true }).click();
+  await page.getByLabel('Command, web address or JSON config').fill(JSON.stringify({ mcpServers: { Demo: { command: process.execPath, args: [path.resolve('node_modules/@modelcontextprotocol/server-everything/dist/index.js')] } } }));
+  await page.getByRole('button', { name: 'Add server' }).click();
+  await page.locator('.dot.on').waitFor({ timeout: 60000 });
+  await page.locator('#servers summary').click();
+  await shot('21-tools');
+  await page.locator('#settings [data-close]').click();
+  await page.getByRole('button', { name: 'New chat without files' }).click();
+  await page.locator('#model').click();
+  await page.getByRole('button', { name: /^qwen3-coder/ }).waitFor();
+  assert.equal(await page.getByRole('button', { name: /^llama-old/ }).count(), 0);
+  await page.locator('#models [data-close]').click();
+  await page.getByLabel('Message').fill('Try the demo server');
+  await page.keyboard.press('Enter');
+  await page.getByText('Let Demo do this?').waitFor();
+  await shot('22-ask');
+  await page.getByRole('button', { name: 'Always allow' }).click();
+  await page.getByText('The server answered.').waitFor();
+  await page.locator('#send').waitFor();
+  await page.getByRole('button', { name: 'Open a folder' }).click();
+  await page.waitForFunction((f) => document.getElementById('where').textContent === f, folder);
+  assert.equal(await page.getByRole('button', { name: 'Open a folder' }).isVisible(), false);
+  assert.ok(asked.at(-1).tools.some((t) => t.function.name === 'demo__echo'));
+  await page.locator('#chats .chat').nth(1).click();
+  await page.getByText('It is a green square.').waitFor();
 }
 const shot = (name) => shots && page.screenshot({ path: path.join(shots, `${name}.png`) });
 try {
@@ -177,6 +217,8 @@ try {
   await shot('9-image');
   assert.equal(asked.at(-1).options.num_ctx, 64000);
   assert.equal(Buffer.from(asked.at(-1).messages.at(-1).images[0], 'base64').readUInt32BE(16), 1568);
+  await app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ filePaths: [f] }); }, folder);
+  await toolsAndModels();
   if (!built) await phone();
   assert.deepEqual(errors, []);
   console.log('The window works from start to finish.');
