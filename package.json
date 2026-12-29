@@ -1,0 +1,38 @@
+{
+  "name": "ninjactrl-harness",
+  "productName": "NinjaCtrl Harness",
+  "version": "0.1.0",
+  "description": "One Windows app for working with Claude, Ollama, NanoGPT and other AI models on your own files",
+  "author": "NinjaCtrl",
+  "private": true,
+  "type": "module",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/harness.test.js",
+    "dist": "electron-builder --win --publish never"
+  },
+  "build": {
+    "appId": "com.ninjactrl.harness",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": ["nsis", "portable"],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "NinjaCtrl-Harness-Setup.exe"
+    }
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}

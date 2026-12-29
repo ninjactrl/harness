@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+<title>NinjaCtrl Harness</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<nav aria-label="Chats">
+  <div class="brand"><img src="logo.png" alt="" width="30" height="30"><b>NinjaCtrl</b> Harness</div>
+  <button id="new-folder" class="primary">New chat in a folder</button>
+  <button id="new-plain" class="quiet">New chat without files</button>
+  <ul id="chats"></ul>
+  <button id="open-settings" class="quiet">Settings</button>
+</nav>
+<main>
+  <header><div><h1 id="title"></h1><p id="where"></p></div><p id="usage"></p></header>
+  <div id="log" tabindex="0" aria-label="Conversation"></div>
+  <form id="composer">
+    <label class="hidden" for="input">Message</label>
+    <textarea id="input" rows="2" placeholder="Ask a question or describe a job"></textarea>
+    <ul id="pics" hidden></ul>
+    <div class="row">
+      <button type="button" id="attach">Attach image</button>
+      <input type="file" id="files" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" multiple hidden>
+      <button type="button" id="model" aria-haspopup="dialog">Pick a model</button>
+      <label>Permission <select id="mode">
+        <option value="ask">Ask before changes</option>
+        <option value="edits">Edit freely, ask for commands</option>
+        <option value="readonly">Read only</option>
+        <option value="full">Full access, never ask</option>
+      </select></label>
+      <label id="effort-box">Effort <select id="effort">
+        <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="xhigh">Extra high</option><option value="max">Maximum</option>
+      </select></label>
+      <button id="send" class="primary">Send</button>
+      <button type="button" id="stop" class="stop" hidden>Stop</button>
+    </div>
+  </form>
+</main>
+<dialog id="models" aria-labelledby="models-title">
+  <div class="bar"><h2 id="models-title">Pick a model</h2><button class="quiet" data-close>Close</button></div>
+  <input id="find" type="search" placeholder="Search models" aria-label="Search models">
+  <div id="model-list"></div>
+</dialog>
+<dialog id="settings" aria-labelledby="settings-title">
+  <div class="bar"><h2 id="settings-title">Settings</h2><button class="quiet" data-close>Close</button></div>
+  <div id="settings-body"></div>
+</dialog>
+<div id="toast" role="status"></div>
+</body>
+</html>
