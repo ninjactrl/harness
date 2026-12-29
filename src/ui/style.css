@@ -88,3 +88,4 @@ dialog{width:100vw;max-width:100vw;max-height:92dvh}.model-form{grid-template-co
 .server{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:10px}.server-head{display:flex;gap:12px;justify-content:space-between;flex-wrap:wrap}.server>code{display:block;margin-top:4px;color:var(--soft);font-size:13px;overflow-wrap:anywhere}.server>.row{margin-top:10px}
 .dot{color:var(--soft)}.dot::before{content:'';display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;background:var(--soft)}.dot.on::before{background:var(--green)}.dot.error::before{background:#c2410c}.dot.signin::before,.dot.starting::before,.dot.node::before{background:#d99a00}
 .add-server{margin-top:16px}.add-server textarea{width:100%;font-family:ui-monospace,Consolas,monospace;font-size:14px;margin:6px 0 8px}.add-server .row{margin-top:8px}
+.key{display:grid;gap:4px;margin:8px 0;font-weight:600}.key input{width:100%;font-weight:400}

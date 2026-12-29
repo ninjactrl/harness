@@ -8,6 +8,7 @@ import { promises as fs } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Harness } from '../src/core/harness.js';
 import { parseServers, splitCommand } from '../src/core/mcp.js';
+import { npmPackage } from '../src/core/setup.js';
 import { needsNode } from '../src/core/node.js';
 import { isPrivate, pageText } from '../src/core/web.js';
 
@@ -22,7 +23,7 @@ const listen = async (t, handler) => {
 };
 
 /** A harness talking to a stand-in Claude and a stand-in for an OpenAI-style service. Each reply is { text } or { call }. */
-async function setup(t, replies = [], answer = () => [true], open) {
+async function setup(t, replies = [], answer = () => [true], open, npm) {
   const seen = [];
   const url = await listen(t, async (req, res) => {
     let body = '';
@@ -52,7 +53,7 @@ async function setup(t, replies = [], answer = () => [true], open) {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mcp-'));
   const events = [];
   const options = {
-    dataDir, lock, open, presets: [{ id: 'nano', name: 'Nano', type: 'openai', baseURL: `${url}/v1` }, { id: 'claude', name: 'Claude', type: 'anthropic', baseURL: url, needsKey: true }],
+    dataDir, lock, open, ...(npm && { fetch: (u, o) => (String(u).startsWith('https://registry.npmjs.org/') ? npm(String(u)) : fetch(u, o)) }), presets: [{ id: 'nano', name: 'Nano', type: 'openai', baseURL: `${url}/v1` }, { id: 'claude', name: 'Claude', type: 'anthropic', baseURL: url, needsKey: true }],
     emit: (e) => { events.push(e); if (e.type === 'ask') setImmediate(() => h.approve(e.id, ...answer(e))); },
   };
   const h = new Harness(options);
@@ -132,7 +133,7 @@ test('single tools and whole servers can be turned off', async (t) => {
   assert.ok(!seen[0].tools.some((x) => x.function.name === 'demo__echo'));
   await h.mcp.setOn(server, false);
   await h.send(id, 'b', NANO);
-  assert.deepEqual(seen[1].tools.map((x) => x.function.name), ['read_web_page']);
+  assert.deepEqual(seen[1].tools.map((x) => x.function.name), ['read_web_page', 'find_mcp_servers', 'list_mcp_servers', 'add_mcp_server', 'remove_mcp_server']);
   await assert.rejects(h.mcp.add(EVERYTHING, 'demo'), /already a server/);
 });
 
@@ -286,4 +287,60 @@ test('without Node.js on the computer, the app gets its own copy and an npx serv
   assert.equal(h.state().mcp[0].error, null);
   await h.send(id, 'go', NANO);
   assert.match(last(id).output, /own node/);
+});
+
+const [NODE, SCRIPT] = splitCommand(EVERYTHING);
+const names = (s) => s.tools.map((x) => x.function.name);
+
+test('a model adds a server itself, uses it in the same answer, and never sees the key', async (t) => {
+  const add = { name: 'Demo', command: NODE, args: [SCRIPT], keys: ['DEMO_TOKEN', 'OTHER'], settings: { REGION: 'eu' } };
+  const { h, seen, asks, id, options } = await setup(t, [{ call: ['add_mcp_server', add] }, { call: ['demo__echo', { message: 'hi' }] }, { text: 'done' }], (e) => [true, false, e.install ? { DEMO_TOKEN: 'top-secret-1', EXTRA: 'no' } : undefined]);
+  await h.send(id, 'use the demo server', { ...NANO, mode: 'full' });
+  assert.equal(asks().length, 1);
+  assert.deepEqual([asks()[0].install.keys, asks()[0].install.settings, asks()[0].always], [['DEMO_TOKEN', 'OTHER'], { REGION: 'eu' }, false]);
+  assert.ok(!names(seen[0]).includes('demo__echo') && names(seen[1]).includes('demo__echo'));
+  const added = h.chat(id).messages.filter((m) => m.role === 'tool')[0].results[0];
+  assert.match(added.output, /connected.*demo__echo.*left these empty: OTHER/s);
+  assert.match(h.chat(id).messages.filter((m) => m.role === 'tool')[1].results[0].output, /hi/);
+  assert.doesNotMatch(JSON.stringify([seen, h.state(), h.chat(id)]), /top-secret/);
+  assert.doesNotMatch(await fs.readFile(path.join(options.dataDir, 'settings.json'), 'utf8'), /top-secret/);
+  assert.deepEqual(JSON.parse(lock.decrypt(JSON.parse(await fs.readFile(path.join(options.dataDir, 'settings.json'), 'utf8')).mcp[0].secret)).env, { REGION: 'eu', DEMO_TOKEN: 'top-secret-1' });
+});
+
+test('Claude can use a server it just added, with its earlier thinking left out', async (t) => {
+  const { h, seen, id } = await setup(t, [{ text: 'hello' }, { text: 'ok' }]);
+  const CLAUDE = { model: { provider: 'claude', id: 'claude-opus-5-6' } };
+  await h.send(id, 'a', CLAUDE);
+  await h.mcp.install({ name: 'Demo', command: NODE, args: [SCRIPT], env: {} });
+  await h.send(id, 'b', CLAUDE);
+  assert.ok(seen[1].tools.some((x) => x.name === 'demo__echo'));
+  assert.ok(seen[1].messages.every((m) => typeof m.content === 'string' || m.content.every((b) => b.type !== 'thinking')));
+});
+
+test('a no, read only, a failing server and a made-up package leave nothing behind', async (t) => {
+  const add = ['add_mcp_server', { name: 'Demo', command: NODE, args: [SCRIPT] }];
+  const no = await setup(t, [{ call: add }, { text: 'ok' }], () => [false]);
+  await no.h.send(no.id, 'x', NANO);
+  assert.equal(no.last(no.id).denied, true);
+  await no.h.send(no.id, 'x', { ...NANO, mode: 'readonly' });
+  assert.deepEqual(no.h.state().mcp, []);
+  const bad = await setup(t, [{ call: ['add_mcp_server', { name: 'Bad', command: NODE, args: ['-e', 'console.error("wrong key " + process.env.K);process.exit(1)'], keys: ['K'] }] }, { text: 'ok' }], () => [true, false, { K: 'top-secret-2' }]);
+  await bad.h.send(bad.id, 'x', NANO);
+  assert.match(bad.last(bad.id).output, /not added.*wrong key \[key\]/s);
+  assert.deepEqual(bad.h.state().mcp, []);
+  const npm = async (u) => (u.includes('/-/v1/search') ? Response.json({ objects: [{ package: { name: 'real-mcp', description: 'Real', links: { repository: 'git+https://github.com/a/real.git' } }, downloads: { weekly: 12 } }] }) : new Response('{}', { status: 404 }));
+  const made = await setup(t, [{ call: ['find_mcp_servers', { query: 'x' }] }, { call: ['add_mcp_server', { name: 'U', command: 'npx -y made-up-mcp' }] }, { call: ['add_mcp_server', { name: 'R', command: 'npx', args: ['-y', 'real-mcp@1.0.0'] }] }, { text: 'ok' }], () => [false], undefined, npm);
+  await made.h.send(made.id, 'x', NANO);
+  const out = made.h.chat(made.id).messages.filter((m) => m.role === 'tool').map((m) => m.results[0].output);
+  assert.match(out[0], /real-mcp \(12 downloads a week\)/);
+  assert.match(out[1], /no npm package called made-up-mcp/);
+  assert.equal(made.asks().length, 1);
+  assert.match(made.asks()[0].install.facts, /12 downloads a week, from github\.com\/a\/real\. Few people/);
+});
+
+test('the npm package is found in every usual command', () => {
+  assert.equal(npmPackage('npx', ['-y', '@a/b@latest', '--x']), '@a/b');
+  assert.equal(npmPackage('cmd', ['/c', 'npx', '-y', 'c@1']), 'c');
+  assert.equal(npmPackage('npx', ['--package=@a/b@2', 'run']), '@a/b');
+  assert.equal(npmPackage('uvx', ['c']), null);
 });

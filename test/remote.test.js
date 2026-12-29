@@ -103,6 +103,8 @@ test('a phone can chat but can\'t reach keys, new folders or full access', async
   assert.match((await call('setMode', id, 'full')).json().error, /Full access/);
   await harness.createChat({ folder: dataDir });
   assert.ok((await call('createChat', { folder: dataDir })).json().value);
+  harness.needsKeys = () => true;
+  assert.match((await call('approve', 'x', true)).json().error, /on your computer/);
   await call('set', { mode: 'readonly' });
   assert.equal(harness.state().settings.mode, 'readonly');
 });

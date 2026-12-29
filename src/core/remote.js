@@ -44,7 +44,10 @@ export function phoneCalls(harness) {
     send: (id, text, { model, mode, effort, images }) => { harness.send(id, String(text), { model, mode: safe(mode), effort, images }); },
     stop: (id) => harness.stop(id),
     setMode: (id, mode) => harness.setMode(id, safe(mode)),
-    approve: (id, yes) => harness.approve(id, yes),
+    approve: (id, yes) => {
+      if (yes && harness.needsKeys(id)) throw new Error('This needs a key. Answer it on your computer.');
+      return harness.approve(id, yes);
+    },
     undo: (chat, id) => harness.undo(chat, id),
   };
 }

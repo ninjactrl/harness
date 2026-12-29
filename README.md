@@ -41,7 +41,9 @@ Leave a number empty to use what the service says. Turning on **Image** doesn't 
 
 In a chat with a folder, a model can read, search and edit files and run commands. In any chat it can read web pages. A chat that started without a folder can get one later with **Open a folder**.
 
-[MCP servers](https://modelcontextprotocol.io) add more. Under **Settings**, **Tools**, paste any of these:
+[MCP servers](https://modelcontextprotocol.io) add more. Ask for one in a chat, like "add the Notion MCP server", or just ask for something that needs one. The model finds it and shows you what it wants to add. After you press **Allow**, the app installs and connects it. If it needs a key, you type it into a box on that question, and the model never sees it. The app always asks before adding a server, even with full access.
+
+You can also add one yourself. Under **Settings**, **Tools**, paste any of these:
 
 - A command, like `npx -y @playwright/mcp@latest`. Servers that use `npx` need [Node.js](https://nodejs.org). If you don't have it, the app downloads its own copy the first time, checks it against a known fingerprint, and uses it only for these servers.
 - A web address. If the service wants you to sign in, press **Sign in** and your browser opens.
@@ -62,7 +64,7 @@ The app can give itself a web address on your own domain, through a [Cloudflare 
 3. Choose **Add a phone** and scan the code with your phone's camera.
 
 - The address is public, but only phones you add can use it. Each code works once, for 10 minutes. Remove a lost phone in **Settings**.
-- A phone can chat, approve changes and commands, and start chats in folders you have already used. It can't see or change keys, addresses, MCP servers or plugins, or turn on full access.
+- A phone can chat, approve changes and commands, and start chats in folders you have already used. It can also allow a model to add an MCP server, unless that needs a key. It can't see or change keys, addresses or plugins, or turn on full access.
 - The app opens no ports on your network. Traffic passes through Cloudflare, which could technically read it, as with any site it hosts.
 - The computer must be on, awake and signed in to Windows.
 - The app downloads Cloudflare's `cloudflared` program the first time and checks it against a known fingerprint.
@@ -108,7 +110,7 @@ npm test         # test the engine
 npm run dist     # build the Windows installer, on Windows
 ```
 
-`src/core` is the engine, `src/core/providers` has one file per kind of service, `src/core/mcp.js` connects MCP servers, `src/core/remote.js` is phone access, and `src/ui` is the window.
+`src/core` is the engine, `src/core/providers` has one file per kind of service, `src/core/mcp.js` connects MCP servers, `src/core/setup.js` lets a model add them, `src/core/remote.js` is phone access, and `src/ui` is the window.
 
 To release, change `version` in `package.json` and push to `main`. GitHub tests the app on Windows and publishes it under **Releases**.
 

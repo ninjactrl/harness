@@ -125,15 +125,45 @@ export class Mcp {
 
   // ---- changes
 
-  async add(text, name) {
-    const found = parseServers(text, name);
+  add(text, name) { return this.#register(parseServers(text, name)); }
+
+  /** Whether this server could be added, before anyone is asked about it. */
+  check(found) { this.#label(found, this.servers()); if (found.url) this.checkUrl(found.url); }
+
+  /** Adds one server and waits until it works. One that doesn't is taken out again. */
+  async install(found, signal) {
+    const [s] = await this.#register([found]);
+    const abort = () => this.#drop(s.id);
+    signal?.addEventListener('abort', abort, { once: true });
+    try {
+      if (signal?.aborted) abort();
+      await this.#live.get(s.id)?.job;
+      if (this.#live.get(s.id)?.status === 'signin') {
+        const end = () => this.#endSignIn(s.id);
+        signal?.addEventListener('abort', end, { once: true });
+        await this.signIn(s.id).catch(() => {});
+        signal?.removeEventListener('abort', end);
+      }
+      const r = this.#live.get(s.id);
+      const result = { name: s.name, status: r?.status ?? 'off', error: r?.error ?? 'It was stopped.', tools: (r?.tools ?? []).map((t) => t.name) };
+      if (!['on', 'signin'].includes(result.status) && this.servers().includes(s)) await this.remove(s.id);
+      return result;
+    } finally { signal?.removeEventListener('abort', abort); }
+  }
+
+  #label(f, taken) {
+    const label = String(f.name).trim().slice(0, 40);
+    const prefix = slug(label);
+    if (!prefix) throw new Error('Give it a name with letters or numbers.');
+    if (taken.some((s) => s.prefix === prefix)) throw new Error(`There is already a server called ${label}. Remove it first, or use another name.`);
+    return { label, prefix };
+  }
+
+  async #register(found) {
     const list = this.servers();
     const ready = [];
     for (const f of found) {
-      const label = f.name.slice(0, 40);
-      const prefix = slug(label);
-      if (!prefix) throw new Error('Give it a name with letters or numbers.');
-      if ([...list, ...ready].some((s) => s.prefix === prefix)) throw new Error(`There is already a server called ${label}. Remove it first, or type another name.`);
+      const { label, prefix } = this.#label(f, [...list, ...ready]);
       const secret = { env: f.env, headers: f.headers };
       const s = { id: randomUUID(), name: label, prefix, on: true, ...(f.url ? { url: this.checkUrl(f.url) } : { command: f.command, args: f.args }) };
       if (Object.keys(f.env ?? {}).length || Object.keys(f.headers ?? {}).length) s.secret = this.#lockUp(secret);
@@ -143,6 +173,7 @@ export class Mcp {
     await this.save();
     for (const s of ready) this.#connect(s);
     this.changed();
+    return ready;
   }
 
   async remove(id) {
@@ -219,7 +250,7 @@ export class Mcp {
   #connect(s, provider) {
     const old = this.#live.get(s.id);
     if (old) this.#close(old);
-    const r = { status: 'starting', error: null, tools: old?.tools ?? [], log: '' };
+    const r = { status: 'starting', error: null, tools: old?.tools ?? [], log: '', hide: [] };
     this.#live.set(s.id, r);
     this.changed();
     r.job = this.#open(s, r, provider).then(() => { r.status = 'on'; r.error = null; }, (err) => {
@@ -234,6 +265,7 @@ export class Mcp {
 
   async #open(s, r, provider) {
     const secret = this.#secret(s);
+    r.hide = Object.values({ ...secret.env, ...secret.headers }).filter((v) => v.length > 5);
     if (!s.url) {
       const env = { ...getDefaultEnvironment(), ...secret.env };
       const js = needsNode(s.command, s.args);
@@ -285,8 +317,9 @@ export class Mcp {
     }));
   }
 
+  /** What the program printed, without the keys it was given. */
   #tail(r) {
-    const said = r.log.replace(/\x1b\[[0-9;]*m/g, '').trim().split('\n').filter((l) => l.trim()).slice(-3).join(' ').slice(0, 300);
+    const said = r.hide.reduce((log, key) => log.replaceAll(key, '[key]'), r.log).replace(/\x1b\[[0-9;]*m/g, '').trim().split('\n').filter((l) => l.trim()).slice(-3).join(' ').slice(0, 300);
     return said ? ` It said: ${said}` : '';
   }
 

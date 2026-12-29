@@ -24,6 +24,9 @@ const replies = [
   { text: 'It is a green square.' },
   { calls: [['demo__echo', { message: 'hello' }]] },
   { text: 'The server answered.' },
+  { calls: [['add_mcp_server', { name: 'Helper', command: process.execPath, args: [path.resolve('node_modules/@modelcontextprotocol/server-everything/dist/index.js')], keys: ['HELPER_TOKEN'] }]] },
+  { calls: [['helper__echo', { message: 'added by the model' }]] },
+  { text: 'Set up and used.' },
   { calls: [['run_command', { command: 'echo from-phone' }]] },
   { text: 'Ran it from your phone.' },
 ];
@@ -85,7 +88,7 @@ async function phone() {
     if (shots) await p.screenshot({ path: path.join(shots, '12-stranger.png') });
     await p.goto('about:blank');
     await p.goto(at + link.hash);
-    await p.getByText('The server answered.').waitFor();
+    await p.getByText('Set up and used.').waitFor();
     await p.getByRole('button', { name: 'Chats' }).click();
     await p.locator('#chats .chat').nth(1).click();
     await p.getByText('It is a green square.').waitFor();
@@ -148,6 +151,19 @@ async function toolsAndModels() {
   await page.waitForFunction((f) => document.getElementById('where').textContent === f, folder);
   assert.equal(await page.getByRole('button', { name: 'Open a folder' }).isVisible(), false);
   assert.ok(asked.at(-1).tools.some((t) => t.function.name === 'demo__echo'));
+  await page.getByLabel('Message').fill('Use the helper server');
+  await page.keyboard.press('Enter');
+  await page.getByText('Add Helper to this app?').waitFor();
+  if (process.platform === 'linux') await app.evaluate(({ safeStorage }) => safeStorage.setUsePlainTextEncryption(true));
+  await page.getByLabel('HELPER_TOKEN').fill('typed-secret');
+  await shot('23-install');
+  await page.getByRole('button', { name: 'Allow', exact: true }).click();
+  await page.getByText('Let Helper do this?').waitFor({ timeout: 60000 });
+  await page.getByRole('button', { name: 'Allow', exact: true }).click();
+  await page.getByText('Set up and used.').waitFor();
+  await page.locator('#send').waitFor();
+  await shot('24-installed');
+  assert.doesNotMatch(JSON.stringify(asked), /typed-secret/);
   await page.locator('#chats .chat').nth(1).click();
   await page.getByText('It is a green square.').waitFor();
 }

@@ -143,6 +143,8 @@ const LABEL = {
   list_files: (i) => ['Looked in', i.path], read_file: (i) => ['Read', i.path], search_files: (i) => ['Searched for', i.text],
   write_file: (i) => ['Write', i.path], edit_file: (i) => ['Edit', i.path], run_command: (i) => ['Run', i.command],
   read_web_page: (i) => ['Read page', i.url],
+  find_mcp_servers: (i) => ['Looked for MCP servers', i.query], list_mcp_servers: () => ['Checked your MCP servers', ''],
+  add_mcp_server: (i) => ['Add MCP server', i.name], remove_mcp_server: (i) => ['Remove MCP server', i.name],
 };
 /** Tools of MCP servers are called server__tool. */
 const toolLabel = (name) => name.replace('__', ': ').replaceAll('_', ' ');
@@ -177,7 +179,31 @@ function showResult(r) {
   } else if (r.output) card.append(el('details', { className: 'out' }, el('summary', { textContent: 'Show result' }), el('pre', { textContent: r.output })));
 }
 
+/** Asks before a model adds an MCP server: what runs, how well known it is, and boxes for its keys. */
+function showInstall(e) {
+  const { name, what, web, settings, keys, facts } = e.install;
+  const card = cards.get(e.call.id) ?? addCall(e.call);
+  card.querySelector('.ask')?.remove();
+  const boxes = keys.map((k) => el('input', { type: 'password', autocomplete: 'off', spellcheck: false, name: k, ariaLabel: k }));
+  const away = state.remote && keys.length > 0;
+  const form = el('form', { className: 'ask', onsubmit: attempt(async (ev) => {
+    ev.preventDefault();
+    await call('approve', e.id, true, false, Object.fromEntries(boxes.map((b) => [b.name, b.value])));
+    card.querySelector('em').textContent = web ? 'Connecting. If a sign-in page opens in your browser, finish it there.' : 'Installing. This can take a few minutes.';
+  }) },
+    el('p', { textContent: `Add ${name} to this app? It can be used in all your chats, and removed under Settings, Tools.` }),
+    el('pre', { textContent: [what, ...Object.entries(settings).map(([k, v]) => `${k}=${v}`)].join('\n') }),
+    facts && el('p', { className: 'status', textContent: facts }),
+    el('p', { className: 'warn', textContent: web ? `What the model sends it goes to ${new URL(what).host}.` : 'It runs as a program with full access to this computer. Only allow it if you trust it.' }),
+    ...(away ? [el('p', { textContent: 'It needs a key, so answer this on your computer.' })] : boxes.map((b) => el('label', { className: 'key' }, b.name, b))),
+    keys.length > 0 && !away && el('p', { className: 'status', textContent: 'Keys are locked with your Windows account. The model never sees them.' }),
+    el('div', { className: 'row' }, !away && el('button', { className: 'primary', textContent: 'Allow' }), el('button', { type: 'button', className: 'quiet', textContent: 'Don\'t allow', onclick: attempt(() => call('approve', e.id, false)) })));
+  card.append(form);
+  card.scrollIntoView({ block: 'nearest' });
+}
+
 function showAsk(e) {
+  if (e.install) return showInstall(e);
   const card = cards.get(e.call.id) ?? addCall(e.call);
   card.querySelector('.ask')?.remove();
   const answer = (yes, always) => attempt(() => call('approve', e.id, yes, always));
@@ -187,7 +213,7 @@ function showAsk(e) {
     e.warning && el('p', { className: 'warn', textContent: e.warning }),
     e.change && changes(e.change),
     input && el('pre', { textContent: input }),
-    el('p', { textContent: e.change ? 'Make this change?' : command ? 'Run this command? Commands can reach beyond the project folder.' : e.server ? `Let ${e.server} do this?` : e.call.name === 'read_web_page' ? 'Open this web page?' : e.kind === 'command' ? 'Run this plugin tool?' : 'Allow this?' }),
+    el('p', { textContent: e.change ? 'Make this change?' : command ? 'Run this command? Commands can reach beyond the project folder.' : e.server ? `Let ${e.server} do this?` : e.call.name === 'read_web_page' ? 'Open this web page?' : e.call.name === 'remove_mcp_server' ? 'Remove this server and its saved keys from the app?' : e.kind === 'command' ? 'Run this plugin tool?' : 'Allow this?' }),
     el('div', { className: 'row' }, el('button', { className: 'primary', textContent: 'Allow', onclick: answer(true) }), e.always && !state.remote && el('button', { className: 'quiet', textContent: 'Always allow', title: 'Stop asking for this tool, in every chat', onclick: answer(true, true) }), el('button', { className: 'quiet', textContent: 'Don\'t allow', onclick: answer(false) }))));
   card.scrollIntoView({ block: 'nearest' });
 }
@@ -530,14 +556,14 @@ function toolsPage(redo) {
   const fill = (label, command) => el('button', { type: 'button', className: 'quiet', textContent: label, onclick: () => { text.value = command; text.focus(); } });
   return [
     el('section', {}, el('h3', { textContent: 'MCP servers' }),
-      el('p', { textContent: 'MCP servers give every model more tools, like a web browser, a database or your apps. They work in all your chats, old ones too.' }),
+      el('p', { textContent: 'MCP servers give every model more tools, like a web browser, a database or your apps. They work in all your chats, old ones too. You can also just ask in a chat, like "add the Notion MCP server", and the model sets it up.' }),
       el('div', { id: 'servers' }),
       el('form', { className: 'add-server', onsubmit: redo(async (e) => { e.preventDefault(); await call('mcpAdd', text.value, name.value); }) },
         el('p', { textContent: 'Paste a command, a web address, or the JSON config from the server\'s page:' }), text,
         el('div', { className: 'row' }, name, el('button', { className: 'primary', textContent: 'Add server' })),
         el('div', { className: 'row' }, el('small', { textContent: 'Try one:' }), fill('Web browser', 'npx -y @playwright/mcp@latest'), fill('Coding docs', 'npx -y @upstash/context7-mcp')),
         el('p', { className: 'warn', textContent: 'A server that starts with a command runs as a program with full access to this computer. Only add ones you trust. If it needs Node.js and you don\'t have it, the app gets its own copy.' }))),
-    el('section', {}, el('h3', { textContent: 'Built in' }), el('p', { textContent: 'In a chat with a folder: list, read, search, write and edit files, and run commands. In every chat: read web pages. The app asks first, depending on the permission you pick below the message box.' })),
+    el('section', {}, el('h3', { textContent: 'Built in' }), el('p', { textContent: 'In a chat with a folder: list, read, search, write and edit files, and run commands. In every chat: read web pages and set up MCP servers. The app asks first, depending on the permission you pick below the message box.' })),
     state.allowed.length > 0 && el('section', {}, el('h3', { textContent: 'Always allowed' }), el('p', { textContent: 'These run without asking.' }),
       ...state.allowed.map((t) => el('div', { className: 'row device' }, el('span', { textContent: toolLabel(t) }), el('button', { type: 'button', className: 'quiet', textContent: 'Ask again', onclick: redo(() => call('askAgain', t)) })))),
     el('section', {}, el('h3', { textContent: 'Plugins' }), el('p', { textContent: 'Plugins are small JavaScript files that add tools. They run with full access to this computer, so only add ones you trust.' }),
