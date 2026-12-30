@@ -70,7 +70,7 @@ function resultText({ content = [], structuredContent }) {
     if (c.type === 'text') return c.text;
     if (c.type === 'resource') return c.resource.text ?? `[File ${c.resource.uri}]`;
     if (c.type === 'resource_link') return `[Link: ${c.name ?? ''} ${c.uri}]`;
-    return `[${c.type === 'image' ? 'An image' : 'A sound'} came back. This app can't pass it on yet.]`;
+    return c.type === 'image' ? '[A picture came back.]' : '[A sound came back. This app can\'t pass it on.]';
   });
   if (!parts.length && structuredContent) parts.push(JSON.stringify(structuredContent));
   return clip(parts.join('\n'));
@@ -313,7 +313,8 @@ export class Mcp {
       kind: t.annotations?.readOnlyHint ? 'read' : 'command', asks: true,
       run: async (input, { signal }) => {
         const result = await r.client.callTool({ name: t.name, arguments: input }, { signal, timeout: CALL });
-        return { output: resultText(result), error: Boolean(result.isError) };
+        const pictures = (result.content ?? []).filter((c) => c.type === 'image').slice(0, 5).map((c, i) => ({ name: `picture ${i + 1}`, data: Buffer.from(c.data, 'base64') }));
+        return { output: resultText(result), error: Boolean(result.isError), ...(pictures.length && { pictures }) };
       },
     }));
   }

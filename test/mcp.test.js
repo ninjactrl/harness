@@ -219,7 +219,7 @@ test('a web server that needs a sign-in opens the browser only when asked, and s
   t.after(() => again.close());
   await until(() => status(again) === 'on');
   assert.equal(opened.length, 1);
-  assert.deepEqual(await again.mcp.tools()[0].run({ q: null }, {}), { output: 'found notes.find\n[An image came back. This app can\'t pass it on yet.]', error: false });
+  assert.deepEqual(await again.mcp.tools()[0].run({ q: null }, {}), { output: 'found notes.find\n[A picture came back.]', error: false, pictures: [{ name: 'picture 1', data: Buffer.from('AAAA', 'base64') }] });
   void [id, last, asks, seen];
 });
 

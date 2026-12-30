@@ -22,6 +22,7 @@ const replies = [
   { calls: [['edit_file', { path: 'index.html', old_text: '<h1>Welcom to the shop</h1>', new_text: '<h1>Welcome to the shop</h1>' }]] },
   { calls: [['run_command', { command: 'echo checked' }]] },
   { text: '## Fixed\n\nThe heading said **Welcom**. It now says:\n\n```html\n<h1>Welcome to the shop</h1>\n```\n\n- One file changed\n- <img src=x onerror=alert(1)> stays text' },
+  { calls: [['view_picture', { path: 'shot.png' }]] },
   { text: 'It is a green square.' },
   { calls: [['demo__echo', { message: 'hello' }]] },
   { text: 'The server answered.' },
@@ -347,6 +348,7 @@ try {
   await page.emulateMedia({ colorScheme: 'light' });
   const png = Buffer.from(await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 3000; c.height = 1500; const g = c.getContext('2d'); g.fillStyle = '#36b30c'; g.fillRect(0, 0, 3000, 1500); return c.toDataURL('image/png').split(',')[1]; }), 'base64');
   await page.locator('#files').setInputFiles({ name: 'square.png', mimeType: 'image/png', buffer: png });
+  await fs.writeFile(path.join(folder, 'shot.png'), png);
   await page.getByText('is set to text only').waitFor();
   await page.getByLabel('Context window').fill('64K');
   await page.getByLabel('Image', { exact: true }).check();
@@ -365,7 +367,13 @@ try {
   await page.locator('#pics').getByText('1 KB').waitFor();
   await shot('33-files');
   assert.equal(asked.at(-1).options.num_ctx, 64000);
-  assert.equal(Buffer.from(asked.at(-1).messages.at(-1).images[0], 'base64').readUInt32BE(16), 1568);
+  const sent = asked.at(-1).messages.filter((m) => m.images);
+  assert.equal(sent.length, 2, 'the attached picture and the one it opened itself');
+  for (const m of sent) assert.equal(Buffer.from(m.images[0], 'base64').readUInt32BE(16), 1568);
+  await page.getByText('Looked at files', { exact: true }).click();
+  await page.getByText('Show picture', { exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('.steps .pics img')?.naturalWidth === 1568);
+  await shot('37-looked');
   await app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ filePaths: [f] }); }, folder);
   await toolsAndModels();
   await page.evaluate((f) => window.harness.call('repoFolder', f), await fs.mkdtemp(path.join(os.tmpdir(), 'repositories-')));

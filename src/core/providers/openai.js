@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { request, lines, fit, ProviderError } from './http.js';
+import { request, lines, fit, picturesOf, ProviderError } from './http.js';
 
 // OpenAI's own list doesn't say which models see images.
 const OPENAI_SEES = /^(gpt-4o|gpt-4\.1|gpt-4-turbo|gpt-5|chatgpt-4o|o1$|o1-20|o3$|o3-20|o3-pro|o4-mini)/;
@@ -11,7 +11,12 @@ export function toMessages(system, history, keepReasoning) {
     if (m.role === 'user') {
       out.push({ role: 'user', content: m.images ? [...(m.text ? [{ type: 'text', text: m.text }] : []), ...m.images.map((i) => ({ type: 'image_url', image_url: { url: `data:${i.type};base64,${i.data}` } }))] : m.text });
     }
-    else if (m.role === 'tool') for (const r of m.results) out.push({ role: 'tool', tool_call_id: r.id, content: r.output || '(no output)' });
+    else if (m.role === 'tool') {
+      for (const r of m.results) out.push({ role: 'tool', tool_call_id: r.id, content: r.output || '(no output)' });
+      // Results can only hold text here, so their pictures follow in a message.
+      const made = picturesOf(m);
+      if (made) out.push({ role: 'user', content: [{ type: 'text', text: made.text }, ...made.images.map((i) => ({ type: 'image_url', image_url: { url: `data:${i.type};base64,${i.data}` } }))] });
+    }
     else if (m.text || m.calls?.length) {
       out.push({
         role: 'assistant',

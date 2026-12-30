@@ -51,11 +51,11 @@ npm ci
 npm test
 npm install --no-save playwright
 npx playwright install chromium
-$env:SHOTS = "$env:TEMP\harness-shots"; New-Item -ItemType Directory -Force $env:SHOTS | Out-Null
+$env:SHOTS = "dist\shots"; New-Item -ItemType Directory -Force $env:SHOTS | Out-Null
 node test/window.mjs     # works through the real app with a stand-in for the AI
 ```
 
-`test/window.mjs` opens its own window with its own data. It clears the clipboard, so tell the person first. Add a test for what you change. Never skip or weaken a test to make it pass.
+`test/window.mjs` opens its own window with its own data. It clears the clipboard, so say that before you run it. Open the screenshots it leaves in `dist\shots` with `view_picture` and look at every screen you changed, in light, dark and phone size. The person doesn't test for you: they try finished releases, so find the faults first. Add a test for what you change. Never skip or weaken a test to make it pass.
 
 ## Release a version
 

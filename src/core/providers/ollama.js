@@ -1,11 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { request, lines, fit, ProviderError } from './http.js';
+import { request, lines, fit, picturesOf, ProviderError } from './http.js';
 
 export function toMessages(system, history) {
   const out = [{ role: 'system', content: system }];
   for (const m of history) {
     if (m.role === 'user') out.push({ role: 'user', content: m.text, ...(m.images && { images: m.images.map((i) => i.data) }) });
-    else if (m.role === 'tool') for (const r of m.results) out.push({ role: 'tool', content: r.output || '(no output)', tool_name: r.name });
+    else if (m.role === 'tool') {
+      for (const r of m.results) out.push({ role: 'tool', content: r.output || '(no output)', tool_name: r.name });
+      const made = picturesOf(m);
+      if (made) out.push({ role: 'user', content: made.text, images: made.images.map((i) => i.data) });
+    }
     else if (m.text || m.calls?.length) {
       out.push({
         role: 'assistant',

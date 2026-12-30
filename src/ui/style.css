@@ -44,7 +44,7 @@ code,pre{font-family:"Cascadia Mono",Consolas,ui-monospace,monospace;font-size:1
 .call{border:1px solid var(--line);border-radius:10px;padding:9px 13px}.call.bad em{color:var(--bad)}
 .call-head{display:flex;gap:9px;align-items:center}.call-head span{white-space:nowrap}.call-head code{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .call-head em{font-style:normal;color:var(--soft);font-size:13px;white-space:nowrap}.undo{padding:2px 10px;font-size:13px}
-.out{margin:6px 0 0}.out pre{margin-top:6px;white-space:pre-wrap;overflow-wrap:anywhere}
+.out{margin:6px 0 0}.out .pics{margin:8px 0 0}.out pre{margin-top:6px;white-space:pre-wrap;overflow-wrap:anywhere}
 .ask{margin-top:10px}.ask p{margin:8px 0}.ask>pre{white-space:pre-wrap;overflow-wrap:anywhere}.warn{color:var(--bad)}
 .diff p{margin:0 0 4px;font-size:13px;color:var(--soft)}.diff pre{padding:6px 0}.diff pre div{padding:0 12px;white-space:pre-wrap;overflow-wrap:anywhere}.add{background:var(--pale)}.del{background:var(--badbg)}
 .note{color:var(--soft)}.error{color:var(--bad);background:var(--badbg);padding:10px 14px;border-radius:8px;overflow-wrap:anywhere}

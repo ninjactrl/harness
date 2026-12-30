@@ -31,6 +31,14 @@ Attach up to 20 files at a time, 40 MB each, from your computer or phone. Any ki
 
 In a chat with a folder, a model can save an attached file into the project, after asking you unless you allowed edits. It never replaces a file that is already there. Files that look like passwords or keys, such as `.env`, are left out unless you say yes. The app keeps a copy of what you attach until you delete the chat.
 
+## Pictures in a project
+
+A model that can see images can open PNG and JPEG files in the project folder, such as a design or a screenshot of the app it is building. Pictures from MCP servers, such as a web browser's screenshots, reach it too. Claude gets up to 70 of these in one chat. Other models get the newest 12 and can open older ones again.
+
+## A guide for a project
+
+Put a file called `AGENTS.md` in a project to tell models how it is built, tested and released, and what to leave alone. The app points them to it in every chat with that folder. It can't change permissions or skip your approval.
+
 ## Images and model settings
 
 Services can list hundreds of models. Under **Settings**, **Models**, turn off the ones you don't use.
@@ -149,5 +157,4 @@ To release, change `version` in `package.json`, describe it in `CHANGELOG.md` an
 
 ## Known limits
 
-- Pictures can be attached to a message, but a model can't open picture files in the project folder by itself. Pictures that an MCP server returns aren't passed to the model.
 - The app isn't signed, so Windows shows a warning the first time it opens.

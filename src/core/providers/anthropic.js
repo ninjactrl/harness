@@ -22,7 +22,7 @@ export function toMessages(history) {
     else if (m.role === 'tool') {
       out.push({
         role: 'user',
-        content: m.results.map((r) => ({ type: 'tool_result', tool_use_id: r.id, content: r.output || '(no output)', is_error: Boolean(r.error) })),
+        content: m.results.map((r) => ({ type: 'tool_result', tool_use_id: r.id, content: r.images ? [{ type: 'text', text: r.output || '(no output)' }, ...r.images.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.type, data: i.data } }))] : r.output || '(no output)', is_error: Boolean(r.error) })),
       });
     } else if (m.raw?.type === 'anthropic') out.push({ role: 'assistant', content: m.raw.content });
     else {

@@ -1,5 +1,11 @@
 # What's new
 
+## 0.9.0
+
+- Models can look at pictures in your project, such as a design or a screenshot of the app they are building. That lets them check their own screens. The model has to be able to see images.
+- Pictures from MCP servers, such as a web browser's screenshots, reach the model too.
+- When a project has an `AGENTS.md` file, models are told to read it and work the way it says. It can't skip your approval.
+
 ## 0.8.1
 
 - Chats are much calmer. You see what the model says and one line for what it is doing now. Its steps fold into a line such as "Changed 3 files, ran 4 commands", which you can open.

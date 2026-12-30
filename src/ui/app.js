@@ -163,7 +163,7 @@ let now = null;
 const pending = new Map();
 const fileName = (p) => String(p ?? '').split(/[\\/]/).pop();
 const DOING = {
-  list_files: () => 'Looking through the files', read_file: (i) => `Reading ${fileName(i.path)}`, search_files: () => 'Searching the files',
+  list_files: () => 'Looking through the files', read_file: (i) => `Reading ${fileName(i.path)}`, search_files: () => 'Searching the files', view_picture: (i) => `Looking at ${fileName(i.path)}`,
   write_file: (i) => `Writing ${fileName(i.path)}`, edit_file: (i) => `Editing ${fileName(i.path)}`, run_command: (i) => i.about?.trim() || 'Running a command',
   read_attachment: (i) => `Reading ${fileName(i.file)}`, save_attachment: (i) => `Saving ${fileName(i.to)}`, read_web_page: () => 'Reading a web page',
   find_mcp_servers: () => 'Looking for MCP servers', list_mcp_servers: () => 'Checking your MCP servers', github_sign_in: () => 'Signing in to GitHub',
@@ -198,7 +198,7 @@ function countSteps(s) {
     else if (result.error) failed++;
     else if (['write_file', 'edit_file', 'save_attachment'].includes(name)) files.add(input.path ?? input.to);
     else if (name === 'run_command') ran++;
-    else if (['read_file', 'read_attachment', 'list_files', 'search_files'].includes(name)) read++;
+    else if (['read_file', 'view_picture', 'read_attachment', 'list_files', 'search_files'].includes(name)) read++;
     else if (name === 'read_web_page') pages++;
     else other++;
   }
@@ -239,6 +239,7 @@ function addMessage(m) {
 const LABEL = {
   list_files: (i) => ['Looked in', i.path], read_file: (i) => ['Read', i.path], search_files: (i) => ['Searched for', i.text],
   write_file: (i) => ['Write', i.path], edit_file: (i) => ['Edit', i.path], run_command: (i) => ['Run', i.command],
+  view_picture: (i) => ['Looked at', i.path],
   read_attachment: (i) => ['Read attachment', i.file], save_attachment: (i) => ['Save attachment', `${i.file} to ${i.to}`],
   read_web_page: (i) => ['Read page', i.url],
   find_mcp_servers: (i) => ['Looked for MCP servers', i.query], list_mcp_servers: () => ['Checked your MCP servers', ''],
@@ -300,6 +301,12 @@ function showResult(r) {
       b.onclick = attempt(async () => { await call('undo', chatId, r.undo); b.remove(); status.textContent = 'Undone'; });
       card.querySelector('.call-head').append(b);
     }
+  } else if (r.images) {
+    // Fetched when it is opened, which spares a phone.
+    const box = el('details', { className: 'out' }, el('summary', { textContent: r.images.length === 1 ? 'Show picture' : 'Show pictures' }));
+    box.addEventListener('toggle', () => box.append(el('div', { className: 'pics' }, ...r.images.map(picture))), { once: true });
+    card.append(box);
+    if (!card.entry.name.startsWith('view_')) card.append(el('details', { className: 'out' }, el('summary', { textContent: 'Show result' }), el('pre', { textContent: r.output })));
   } else if (r.output) card.append(el('details', { className: 'out' }, el('summary', { textContent: 'Show result' }), el('pre', { textContent: r.output })));
   if (follow) log.scrollTop = log.scrollHeight;
 }

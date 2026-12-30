@@ -52,17 +52,23 @@ export async function* lines(res) {
   if (rest) yield rest;
 }
 
+/** The pictures among a message's tool results, for services whose results can only hold text. */
+export function picturesOf(m) {
+  const images = m.results.flatMap((r) => r.images ?? []);
+  return images.length ? { images, text: `[From the app: ${images.length === 1 ? 'the picture' : 'the pictures'} from the results above, ${images.map((i) => i.name).join(', ')}]` } : null;
+}
+
 /** Older tool results are the first thing to go when a chat outgrows a model's memory. */
 export function fit(history, budgetChars) {
   // A picture takes roughly as much room as 4,500 letters.
-  const size = (m) => (m.text?.length ?? 0) + (m.images?.length ?? 0) * 4500 + (m.calls ? JSON.stringify(m.calls).length : 0) + (m.results?.reduce((n, r) => n + r.output.length, 0) ?? 0);
+  const size = (m) => (m.text?.length ?? 0) + (m.images?.length ?? 0) * 4500 + (m.calls ? JSON.stringify(m.calls).length : 0) + (m.results?.reduce((n, r) => n + r.output.length + (r.images?.length ?? 0) * 4500, 0) ?? 0);
   let msgs = history.filter((m) => !m.omit);
   let total = msgs.reduce((n, m) => n + size(m), 0);
   if (total <= budgetChars) return msgs;
   const gone = '[Older result removed to save space. Run the tool again if it is needed.]';
   msgs = msgs.map((m, i) => {
     if (total <= budgetChars || m.role !== 'tool' || i >= msgs.length - 4) return m;
-    const next = { ...m, results: m.results.map((r) => (r.output.length > gone.length ? { ...r, output: gone } : r)) };
+    const next = { ...m, results: m.results.map((r) => (r.images || r.output.length > gone.length ? { ...r, images: undefined, output: gone } : r)) };
     total -= size(m) - size(next);
     return next;
   });

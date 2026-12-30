@@ -36,7 +36,7 @@ export async function locate(folder, p) {
 
 async function readText(file) {
   const data = await fs.readFile(file);
-  if (data.subarray(0, 8000).includes(0)) throw new Error('This is not a text file.');
+  if (data.subarray(0, 8000).includes(0)) throw new Error('This is not a text file. To look at a PNG or JPEG picture, use view_picture.');
   return data.toString('utf8');
 }
 
@@ -116,6 +116,17 @@ export const TOOLS = [
       for (; i < all.length && used < MAX_OUTPUT; i++) used += all[i].length + 1;
       const text = all.slice(from, i).join('\n').slice(0, MAX_OUTPUT);
       return i < all.length ? `${text}\n[Lines ${from + 1}-${i} of ${all.length}. Read on with start_line ${i + 1}.]` : text || '(empty file)';
+    },
+  },
+  {
+    name: 'view_picture', kind: 'read',
+    description: 'Look at a PNG or JPEG picture in the project, such as a logo, a design or a screenshot of your own work. Large ones are shrunk to 1568 pixels.',
+    input_schema: schema({ path: str('Picture, relative to the project folder.') }, ['path']),
+    async run({ path: p }, { folder }) {
+      const file = await locate(folder, p);
+      const { size } = await fs.stat(file);
+      if (size > 40e6) throw new Error('This picture is larger than 40 MB.');
+      return { output: `${p} (${Math.ceil(size / 1024)} KB)`, pictures: [{ name: path.basename(p), data: await fs.readFile(file) }] };
     },
   },
   {
