@@ -1,6 +1,8 @@
 // Git and GitHub for the commands a model runs. Signing in goes through Git Credential Manager, which comes with Git for Windows:
 // someone who already uses Git with GitHub on this computer is signed in, and anyone else approves once in their browser.
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { Program, which } from './programs.js';
 import { stopTree } from './tools.js';
@@ -14,6 +16,8 @@ const GH = {
   arm64: { url: 'https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_windows_arm64.zip', sha256: 'b5c83ab9c836e89ebbe779902495565903b9eddf98688c7bf4af8898693c087e' },
 };
 const SIGN_IN_MINUTES = 10;
+const USER = 'credential.https://github.com.username';
+const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 const uses = (command, ...names) => new RegExp(`(^|[^\\w./\\\\-])(${names.join('|')})(\\.exe|\\.cmd)?(?=$|[\\s;|&)"'])`, 'im').test(command);
 
 /** Git settings for one command only, so the person's own Git setup is never changed. */
@@ -55,7 +59,7 @@ export class GitHub {
       child.once('close', end);
       child.stdin.on('error', () => {});
       child.stdin.end(input);
-      if (minutes >= SIGN_IN_MINUTES) this.#child = child;
+      if (args.includes('login')) this.#child = child;
     });
   }
 
@@ -74,8 +78,9 @@ export class GitHub {
   async refresh({ download = false } = {}) {
     const git = await this.git({ download }).catch(() => null);
     if (!git) return this.#to({ status: 'out', accounts: [], login: null });
-    const { code, out } = await this.#run(git.file, ['credential-manager', 'github', 'list']);
-    const accounts = code === 0 ? out.split(/\r?\n/).map((l) => l.trim()).filter((l) => /^[\w-]{1,100}$/.test(l)) : [];
+    // It prints the list where errors usually go, so both places are read.
+    const { code, out, problem } = await this.#run(git.file, ['credential-manager', 'github', 'list']);
+    const accounts = code === 0 ? `${out}\n${problem}`.split(/\r?\n/).map((l) => l.trim()).filter((l) => /^[\w-]{1,100}$/.test(l)) : [];
     const login = accounts.includes(this.chosen()) ? this.chosen() : accounts[0] ?? null;
     if (['getting', 'signin'].includes(this.#s.status) && !download) return;
     this.#to({ status: login ? 'in' : 'out', accounts, login });
@@ -126,9 +131,8 @@ export class GitHub {
   }
 
   /** The key for GitHub, read from Windows when it is needed and never kept on disk by this app. */
-  async #token() {
+  async #token(login) {
     const git = await this.git({ download: false });
-    const { login } = this.#s;
     if (!git || !login) return null;
     const { out } = await this.#run(git.file, ['credential-manager', 'get'], { input: `protocol=https\nhost=github.com\nusername=${login}\n\n`, env: { GCM_INTERACTIVE: '0' } });
     return /^password=(.+)$/m.exec(out)?.[1].trim() ?? null;
@@ -142,35 +146,79 @@ export class GitHub {
   }
 
   /** Name and private address for commits, for someone who never set them in Git. */
-  async #person() {
-    const { login } = this.#s;
+  async #person(login) {
     if (!this.#people.has(login)) {
-      const me = await this.#api('/user', await this.#token());
+      const me = await this.#api('/user', await this.#token(login));
       this.#people.set(login, { name: me.name || me.login, email: `${me.id}+${me.login}@users.noreply.github.com` });
     }
     return this.#people.get(login);
   }
 
-  async repos() {
-    const token = await this.#token();
-    if (!token) throw new Error('Sign in to GitHub first.');
-    return (await this.#api('/user/repos?per_page=100&sort=pushed', token)).map((r) => ({ name: r.full_name, private: r.private }));
+  async #reposOf(login) {
+    const token = await this.#token(login);
+    if (!token) throw new Error(`GitHub's sign-in for ${login} can't be read. Sign out and in again under Settings, GitHub.`);
+    const all = [];
+    for (let page = 1; page <= 10; page++) {
+      const some = await this.#api(`/user/repos?per_page=100&sort=pushed&page=${page}`, token);
+      all.push(...some.map((r) => ({ name: r.full_name, private: r.private, pushed: r.pushed_at ?? '', account: login })));
+      if (some.length < 100) break;
+    }
+    return all;
   }
 
-  /** Downloads a repository into a new folder inside parent, and returns that folder. */
-  async clone(repo, parent) {
-    const name = /^(?:https:\/\/github\.com\/)?([\w.-]+\/([\w.-]+?))(?:\.git)?\/?$/.exec(String(repo).trim());
+  /** Every repository of every signed-in account, newest work first. One that several can reach goes to its owner, or to the chosen account. */
+  async repos() {
+    const { accounts, login } = this.#s;
+    if (!login) throw new Error('Sign in to GitHub first.');
+    const answers = await Promise.allSettled(accounts.map((a) => this.#reposOf(a)));
+    const good = answers.filter((r) => r.status === 'fulfilled').flatMap((r) => r.value);
+    if (!good.length && answers.some((r) => r.reason)) throw answers.find((r) => r.reason).reason;
+    const found = new Map();
+    const rank = (r) => (same(r.name.split('/')[0], r.account) ? 2 : r.account === login ? 1 : 0);
+    for (const r of good) if (!found.has(r.name) || rank(r) > rank(found.get(r.name))) found.set(r.name, r);
+    return [...found.values()].sort((a, b) => b.pushed.localeCompare(a.pushed)).map(({ pushed, ...r }) => r);
+  }
+
+  /** The folder of a repository inside base, downloaded the first time. It remembers its account, so several can be worked on side by side. */
+  async open(repo, account, base) {
+    const name = /^(?:https:\/\/github\.com\/)?([\w-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(String(repo).trim());
     if (!name || /^\.+$/.test(name[2])) throw new Error('Type a repository like owner/name.');
+    const [, owner, short] = name;
+    const folder = path.join(base, owner, short);
+    if (await fs.stat(path.join(folder, '.git')).catch(() => null)) return folder;
+    const files = await fs.readdir(folder).catch(() => []);
+    if (files.length) throw new Error(`${folder} already has other files in it. Move them, or pick another place under Settings, GitHub.`);
     const git = await this.git();
     if (!git) throw new Error('Git is not installed.');
-    const { code, problem } = await this.#run(git.file, ['clone', '--', `https://github.com/${name[1]}.git`, name[2]], { cwd: parent, env: this.#login(), minutes: 9 });
-    if (code !== 0) throw new Error(`The repository wasn't downloaded: ${problem.split('\n').filter((l) => /^(fatal|error|remote)/i.test(l)).at(-1) ?? 'Git stopped.'}`);
-    return path.join(parent, name[2]);
+    const { accounts, login } = this.#s;
+    const as = accounts.includes(account) ? account : accounts.find((a) => same(a, owner)) ?? login;
+    // Downloaded beside its final place and moved in, so half a repository is never opened.
+    const part = `${short}.part-${randomUUID().slice(0, 8)}`;
+    const parent = path.dirname(folder);
+    await fs.mkdir(parent, { recursive: true });
+    const { code, problem } = await this.#run(git.file, ['clone', ...(as ? ['-c', `${USER}=${as}`] : []), '--', `https://github.com/${owner}/${short}.git`, part], { cwd: parent, env: this.#login(as), minutes: 20 });
+    if (code !== 0) {
+      await fs.rm(path.join(parent, part), { recursive: true, force: true });
+      throw new Error(`The repository wasn't downloaded: ${problem.split('\n').filter((l) => /^(fatal|error|remote)/i.test(l)).at(-1) ?? 'Git stopped.'}`);
+    }
+    await fs.rmdir(folder).catch(() => {});
+    await fs.rename(path.join(parent, part), folder);
+    return folder;
   }
 
-  #login(more = []) {
-    const { login } = this.#s;
-    return gitConfig([...(login ? [['credential.https://github.com.helper', ''], ['credential.https://github.com.helper', 'manager'], ['credential.https://github.com.username', login]] : []), ...more]);
+  /** Which account a folder belongs to: the one it was downloaded with, its owner on GitHub, or the chosen one. */
+  async #accountOf(git, cwd) {
+    const { accounts, login } = this.#s;
+    if (accounts.length < 2) return login;
+    const saved = await this.#run(git.file, ['config', '--local', '--get', USER], { cwd });
+    if (accounts.includes(saved.out)) return saved.out;
+    const { out } = await this.#run(git.file, ['remote', 'get-url', 'origin'], { cwd });
+    const owner = /github\.com[/:]([\w-]+)\//i.exec(out)?.[1];
+    return accounts.find((a) => owner && same(a, owner)) ?? login;
+  }
+
+  #login(login, more = []) {
+    return gitConfig([...(login ? [['credential.https://github.com.helper', ''], ['credential.https://github.com.helper', 'manager'], [USER, login]] : []), ...more]);
   }
 
   /** What one command needs: { env, folders, hide, notes }. Programs that are missing are fetched first. */
@@ -194,14 +242,15 @@ export class GitHub {
     if (!git) return { env, folders, hide, notes };
     if (!this.#s.login) await this.refresh();
     const more = git.folder ? [['url.https://github.com/.insteadOf', 'git@github.com:']] : [];
-    if (this.#s.login) {
+    const login = this.#s.login && await this.#accountOf(git, cwd);
+    if (login) {
       const has = await this.#run(git.file, ['config', '--get', 'user.email'], { cwd });
-      if (!has.out) await this.#person().then((p) => more.push(['user.name', p.name], ['user.email', p.email]), () => {});
+      if (!has.out) await this.#person(login).then((p) => more.push(['user.name', p.name], ['user.email', p.email]), () => {});
       // Only gh gets the key. Git asks Windows for it by itself.
-      const token = gh && !process.env.GH_TOKEN && await this.#token();
+      const token = gh && !process.env.GH_TOKEN && await this.#token(login);
       if (token) { env.GH_TOKEN = token; env.GH_PROMPT_DISABLED = '1'; hide.push(token); }
     }
-    Object.assign(env, this.#login(more));
+    Object.assign(env, this.#login(login, more));
     return { env, folders, hide, notes };
   }
 

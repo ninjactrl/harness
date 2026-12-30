@@ -14,6 +14,7 @@
 <nav aria-label="Chats">
   <div class="brand"><img src="wordmark.png" alt="NinjaCtrl"><span>Harness</span></div>
   <button id="new-folder" class="primary">New chat in a folder</button>
+  <button id="new-repo" class="quiet" hidden>New chat in a repository</button>
   <button id="new-plain" class="quiet">New chat without files</button>
   <ul id="chats"></ul>
   <button id="restart" class="primary" hidden>Restart to update</button>
@@ -49,6 +50,12 @@
   <input id="find" type="search" placeholder="Search models" aria-label="Search models">
   <div id="model-list"></div>
   <div class="foot" id="choose-box"><button id="choose" class="quiet">Turn models on or off</button></div>
+</dialog>
+<dialog id="repos" aria-labelledby="repos-title">
+  <div class="bar"><h2 id="repos-title">Pick a repository</h2><button class="quiet" data-close>Close</button></div>
+  <input id="find-repo" type="search" placeholder="Search, or type owner/name" aria-label="Search repositories" autocapitalize="off" autocorrect="off" spellcheck="false">
+  <p id="repo-status" role="status"></p>
+  <div id="repo-list"></div>
 </dialog>
 <dialog id="folders" aria-labelledby="folders-title">
   <div class="bar"><h2 id="folders-title">Pick a folder</h2><button class="quiet" data-close>Close</button></div>

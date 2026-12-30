@@ -1,5 +1,6 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { anthropicProvider } from './providers/anthropic.js';
@@ -31,7 +32,7 @@ const REPEATS = 6;
 const RECENT = 20;
 /** Settings a person can change for one model, as their name and what the model list calls them. */
 const LIMITS = ['context', 'maxOutput'];
-const EMPTY = { keys: {}, urls: {}, custom: [], models: {}, shown: {}, mcp: [], allowed: [], ollamaContext: 32768, mode: 'ask', effort: 'medium', model: null, autoUpdate: true, maxSteps: 0, github: null };
+const EMPTY = { keys: {}, urls: {}, custom: [], models: {}, shown: {}, mcp: [], allowed: [], ollamaContext: 32768, mode: 'ask', effort: 'medium', model: null, autoUpdate: true, maxSteps: 0, github: null, repoFolder: null };
 
 /** PNG or JPEG, going by the bytes and not the name. */
 function imageType(data) {
@@ -55,6 +56,7 @@ export class Harness {
   #approvals = new Map();
   #models = new Map();
   #plugins = [];
+  #repos = new Map();
   #saving = Promise.resolve();
 
   /** lock: { available(), encrypt(text), decrypt(text) }. emit(event) tells the window what happened. */
@@ -81,6 +83,35 @@ export class Harness {
     this.github.refresh().catch(() => {});
   }
 
+  // ---- repositories
+
+  get repoFolder() { return this.#settings.repoFolder ?? path.join(os.homedir(), 'Harness'); }
+
+  async setRepoFolder(folder) {
+    if (!(await fs.stat(folder)).isDirectory()) throw new Error('That is not a folder.');
+    this.#settings.repoFolder = folder;
+    await this.#saveSettings();
+  }
+
+  /**
+   * Opens a repository in a new chat, downloading it the first time. A phone's connection gives up on long waits,
+   * so this answers { waiting: true } after a while, and asking again picks up the same download.
+   */
+  async openRepo(repo, account = null, patience = 25_000) {
+    const key = `${repo} ${account}`;
+    const job = this.#repos.get(key) ?? this.github.open(repo, account, this.repoFolder).then((folder) => this.createChat({ folder }));
+    this.#repos.set(key, job);
+    job.catch(() => {});
+    let timer;
+    const later = new Promise((r) => { timer = setTimeout(r, patience, null); });
+    try {
+      const chat = await Promise.race([job, later]);
+      if (!chat) return { waiting: true };
+      this.#repos.delete(key);
+      return { chat };
+    } catch (err) { this.#repos.delete(key); throw err; } finally { clearTimeout(timer); }
+  }
+
   close() { this.mcp.stop(); this.github.cancel(); }
 
   // ---- settings
@@ -103,6 +134,7 @@ export class Harness {
       chats: [...this.#chats.values()].sort((a, b) => b.updated - a.updated).map(({ id, title, updated, folder }) => ({ id, title, updated, folder, running: this.#running.has(id) })),
       plugins: this.#plugins.map(({ name, file, error, tools }) => ({ name, file, error, tools: tools?.map((t) => t.name) ?? [] })),
       mcp: this.mcp.state(),
+      github: Boolean(this.github.state().login),
       allowed: [...this.#settings.allowed],
       pluginFolder: path.join(this.dataDir, 'plugins'),
     };

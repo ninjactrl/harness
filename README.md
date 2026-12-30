@@ -64,16 +64,16 @@ The app can give itself a web address on your own domain, through a [Cloudflare 
 3. Choose **Add a phone** and scan the code with your phone's camera.
 
 - The address is public, but only phones you add can use it. Each code works once, for 10 minutes. Remove a lost phone in **Settings**.
-- A phone can chat, approve changes and commands, and start chats in folders you have already used. It can also allow a model to add an MCP server, unless that needs a key. It can't see or change keys, addresses or plugins, or turn on full access.
+- A phone can chat, approve changes and commands, and start chats in folders you have already used or in any of your GitHub repositories. It can also allow a model to add an MCP server, unless that needs a key. It can't see or change keys, addresses or plugins, or turn on full access.
 - The app opens no ports on your network. Traffic passes through Cloudflare, which could technically read it, as with any site it hosts.
 - The computer must be on, awake and signed in to Windows.
 - The app downloads Cloudflare's `cloudflared` program the first time and checks it against a known fingerprint.
 
 ## GitHub
 
-Under **Settings**, **GitHub**, press **Sign in with GitHub** and approve it in your browser. If Git on your computer already uses GitHub, you are signed in from the start. With several accounts, pick the one models should use.
+Under **Settings**, **GitHub**, press **Sign in with GitHub** and approve it in your browser. If Git on your computer already uses GitHub, you are signed in from the start. With several accounts, a repository uses the one it was downloaded with, or the one that owns it. The account you pick is for everything else.
 
-In a chat with a folder, a model can then push, open pull requests, make releases, and start and follow GitHub Actions. These are commands, so the app asks first unless you chose full access. **Work on a repository** downloads one and opens it in a new chat.
+In a chat with a folder, a model can then push, open pull requests, make releases, and start and follow GitHub Actions. These are commands, so the app asks first unless you chose full access. **New chat in a repository** lists the repositories of all your accounts. Pick one and it opens in a new chat, downloaded the first time into the `Harness` folder in your user folder, which you can change. Chats run side by side, so you can work on several at once. This works from your phone too.
 
 Signing in uses [Git Credential Manager](https://github.com/git-ecosystem/git-credential-manager), which comes with Git for Windows and keeps the sign-in in Windows Credential Manager. Signing out here also signs out other programs that use Git. Only commands that use GitHub's `gh` are given the key, and it is removed from what the model sees. A model with full access can still do anything your account can, so choose that with care.
 

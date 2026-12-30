@@ -8,6 +8,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { GitHub } from '../src/core/github.js';
 import { Harness } from '../src/core/harness.js';
+import { phoneCalls } from '../src/core/remote.js';
 import { Node } from '../src/core/node.js';
 import { runCommand } from '../src/core/tools.js';
 
@@ -23,6 +24,12 @@ function setEnv(t, values) {
 /** The computer running the tests may have its own GitHub key set. */
 function noKey(t) { for (const k of ['GH_TOKEN', 'GITHUB_TOKEN']) { const before = process.env[k]; delete process.env[k]; if (before !== undefined) t.after(() => { process.env[k] = before; }); } }
 
+const REPOS = {
+  octo: [{ full_name: 'octo/app', private: true, pushed_at: '2026-01-02' }, { full_name: 'other/site', private: false, pushed_at: '2026-01-05' }],
+  other: [{ full_name: 'other/site', private: false, pushed_at: '2026-01-05' }, { full_name: 'team/tool', private: true, pushed_at: '2026-01-01' }],
+};
+const answer = (url, login) => Response.json(url.includes('/repos') ? REPOS[login] : { id: login.length, login, name: `The ${login}` });
+
 /** Puts a stand-in for Git, and one for gh that prints its key, first on the path. */
 async function setup(t, accounts = [], signIn = '0') {
   noKey(t);
@@ -35,7 +42,7 @@ async function setup(t, accounts = [], signIn = '0') {
   setEnv(t, { PATH: `${bin}${path.delimiter}${process.env.PATH}`, FAKE_GIT: home, FAKE_SIGNIN: signIn });
   let picked = null;
   const asked = [];
-  const fetch = async (url, { headers }) => { asked.push([url, headers.authorization]); return Response.json(url.includes('/repos') ? [{ full_name: 'octo/app', private: true }] : { id: 7, login: 'octo', name: 'Octo Cat' }); };
+  const fetch = async (url, { headers }) => { asked.push([url, headers.authorization]); return answer(url, headers.authorization.split('_').at(-1)); };
   const g = new GitHub({ dataDir: await tmp(), fetch, node: null, chosen: () => picked, choose: async (l) => { picked = l; } });
   t.after(() => g.cancel());
   return { g, asked, log: async () => (await fs.readFile(path.join(home, 'log'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l)) };
@@ -48,8 +55,8 @@ test('someone who already uses Git with GitHub is signed in from the start', { s
   await g.use('other');
   await g.refresh();
   assert.equal(g.state().login, 'other');
-  assert.deepEqual(await g.repos(), [{ name: 'octo/app', private: true }]);
-  assert.equal(asked[0][1], 'Bearer gho_secret_other');
+  assert.deepEqual(await g.repos(), [{ name: 'other/site', private: false, account: 'other' }, { name: 'octo/app', private: true, account: 'octo' }, { name: 'team/tool', private: true, account: 'other' }]);
+  assert.deepEqual(asked.map((a) => a[1]).sort(), ['Bearer gho_secret_octo', 'Bearer gho_secret_other']);
   await g.signOut('other');
   assert.equal(g.state().login, 'octo');
   assert.doesNotMatch(JSON.stringify(g.state()), /gho_/);
@@ -80,12 +87,47 @@ test('commands get the account and a name for commits, only gh gets the key, and
   assert.match((await run('git push')).output, /git ran push/);
   const push = (await log()).at(-1);
   // Settings that were already there stay.
-  assert.partialDeepStrictEqual(push.config, { 'credential.https://github.com.helper': 'manager', 'credential.https://github.com.username': 'octo', 'user.name': 'Octo Cat', 'user.email': '7+octo@users.noreply.github.com' });
+  assert.partialDeepStrictEqual(push.config, { 'credential.https://github.com.helper': 'manager', 'credential.https://github.com.username': 'octo', 'user.name': 'The octo', 'user.email': '4+octo@users.noreply.github.com' });
   assert.equal(push.token, undefined);
   assert.equal((await run('gh auth token')).output, 'key [key]\n[Exit code 0]');
   assert.equal((await run('echo "$GH_TOKEN" .github')).output, '.github\n[Exit code 0]');
-  assert.equal(await g.clone('https://github.com/octo/app.git', folder), path.join(folder, 'app'));
-  for (const bad of ['app', 'a/..', '--upload-pack=x/y z', 'https://evil.example/a/b']) await assert.rejects(g.clone(bad, folder), /owner\/name/);
+});
+
+test('several repositories are worked on side by side, each with its own account', { skip: windows }, async (t) => {
+  const { g, log } = await setup(t, ['octo', 'other']);
+  await g.refresh();
+  const base = await tmp();
+  const [app, tool, site] = [await g.open('octo/app', 'octo', base), await g.open('team/tool', 'other', base), await g.open('https://github.com/other/site.git', null, base)];
+  assert.deepEqual([app, tool, site], ['octo/app', 'team/tool', 'other/site'].map((r) => path.join(base, r)));
+  const used = async (folder) => { await runCommand('git push', { ...await g.prepare('git push', folder), folder }); return (await log()).at(-1).config['credential.https://github.com.username']; };
+  assert.deepEqual([await used(app), await used(tool), await used(site)], ['octo', 'other', 'other']);
+  // A folder from elsewhere goes to its owner.
+  await fs.rm(path.join(site, '.git', 'user'));
+  assert.equal(await used(site), 'other');
+  const clones = (await log()).filter((l) => l.args[0] === 'clone').length;
+  assert.equal(await g.open('octo/app', 'octo', base), app);
+  assert.equal((await log()).filter((l) => l.args[0] === 'clone').length, clones);
+  await assert.rejects(g.open('octo/missing', 'octo', base), /not found/);
+  assert.deepEqual(await fs.readdir(path.join(base, 'octo')), ['app']);
+  await fs.mkdir(path.join(base, 'octo', 'full'));
+  await fs.writeFile(path.join(base, 'octo', 'full', 'x'), '');
+  await assert.rejects(g.open('octo/full', 'octo', base), /already has other files/);
+  for (const bad of ['app', 'a/..', '../b', '--upload-pack=x/y z', 'https://evil.example/a/b']) await assert.rejects(g.open(bad, null, base), /owner\/name/);
+});
+
+test('a phone opens a repository, also when the download outlasts its connection', { skip: windows }, async (t) => {
+  await setup(t, ['octo']);
+  const h = new Harness({ dataDir: await tmp(), lock, fetch: async () => Response.json([]) });
+  t.after(() => h.close());
+  await h.start();
+  await h.setRepoFolder(await tmp());
+  await until(() => h.state().github);
+  const phone = phoneCalls(h);
+  assert.equal(phone.state().github, true);
+  assert.deepEqual(await h.openRepo('octo/app', 'octo', 0), { waiting: true });
+  const { chat } = await phone.openRepo('octo/app', 'octo');
+  assert.equal(h.chat(chat).folder, path.join(h.repoFolder, 'octo', 'app'));
+  assert.equal(h.state().chats.length, 1);
 });
 
 test('a model can ask to sign in, which always asks first', { skip: windows }, async (t) => {

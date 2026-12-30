@@ -51,13 +51,17 @@ const server = http.createServer(async (req, res) => {
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 
+// A stand-in for GitHub's list of repositories.
+const hub = http.createServer((req, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(req.headers.authorization.endsWith('octo') ? [{ full_name: 'octo/website', private: false, pushed_at: '2026-01-02' }, { full_name: 'octo/a-repository-with-quite-a-long-name', private: true, pushed_at: '2026-01-01' }] : [{ full_name: 'second/shop', private: true, pushed_at: '2026-01-03' }])); });
+await new Promise((r) => hub.listen(0, '127.0.0.1', r));
+hub.unref();
 // A stand-in for Git, so signing in can be tried without a real account.
 const bin = await fs.mkdtemp(path.join(os.tmpdir(), 'git-'));
 if (process.platform !== 'win32') {
   await fs.copyFile('test/fake-git.mjs', path.join(bin, 'git.mjs'));
   await fs.writeFile(path.join(bin, 'git'), `#!/bin/sh\nexec "${process.execPath}" "${path.join(bin, 'git.mjs')}" "$@"\n`, { mode: 0o755 });
 }
-const options = { env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, FAKE_GIT: bin, FAKE_SIGNIN: '1500', HARNESS_DATA: data, HARNESS_TUNNEL: path.join(path.dirname(fileURLToPath(import.meta.url)), 'fake-tunnel.mjs'), FAKE_LOG: path.join(data, 'tunnel.log') }, ...(built ? { executablePath: built, args: [] } : { executablePath: require('electron'), args: ['.', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] }) };
+const options = { env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, FAKE_GIT: bin, FAKE_SIGNIN: '1500', HARNESS_GITHUB: `http://127.0.0.1:${hub.address().port}`, HARNESS_DATA: data, HARNESS_TUNNEL: path.join(path.dirname(fileURLToPath(import.meta.url)), 'fake-tunnel.mjs'), FAKE_LOG: path.join(data, 'tunnel.log') }, ...(built ? { executablePath: built, args: [] } : { executablePath: require('electron'), args: ['.', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] }) };
 let app = await _electron.launch(options);
 const errors = [];
 let page = await app.firstWindow();
@@ -122,6 +126,17 @@ async function phone() {
     if (shots) await p.screenshot({ path: path.join(shots, '15-phone-approve.png') });
     await p.getByRole('button', { name: 'Allow', exact: true }).click();
     await p.getByText('Ran it from your phone.').waitFor();
+    if (process.platform !== 'win32') {
+      await p.getByRole('button', { name: 'Chats' }).click();
+      await p.getByRole('button', { name: 'New chat in a repository' }).click();
+      await p.getByText('second/shop').waitFor();
+      if (shots) await p.screenshot({ path: path.join(shots, '31-phone-repos.png') });
+      await p.getByLabel('Search repositories').fill('web');
+      assert.equal(await p.locator('#repo-list .pick').count(), 1);
+      await p.locator('#repo-list .pick').click();
+      await p.getByText('Ready to work in website').waitFor();
+      if (shots) await p.screenshot({ path: path.join(shots, '32-phone-repo.png') });
+    }
     await tidy(p, '17-phone-idle', 125);
     await p.getByLabel('Message').fill('Do a long job');
     await p.getByRole('button', { name: 'Send', exact: true }).click();
@@ -321,6 +336,7 @@ try {
   assert.equal(Buffer.from(asked.at(-1).messages.at(-1).images[0], 'base64').readUInt32BE(16), 1568);
   await app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ filePaths: [f] }); }, folder);
   await toolsAndModels();
+  await page.evaluate((f) => window.harness.call('repoFolder', f), await fs.mkdtemp(path.join(os.tmpdir(), 'repositories-')));
   if (!built) await phone();
   assert.deepEqual(errors, []);
   console.log('The window works from start to finish.');

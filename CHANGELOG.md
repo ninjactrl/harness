@@ -4,7 +4,8 @@
 
 - **Settings**, **GitHub** signs you in with your browser. If Git on your computer already uses GitHub, you're signed in from the start.
 - Models can push, open pull requests, make releases, and start and follow GitHub Actions.
-- Download a repository and open it in a chat from the same page.
+- **New chat in a repository** opens any of your GitHub repositories, from your phone too. The app downloads it the first time.
+- Work on several repositories at once, each in its own chat. Each one uses the right GitHub account by itself.
 - The app gets its own Git, GitHub command-line program and Node.js when a command needs them and your computer has none.
 
 ## 0.6.1

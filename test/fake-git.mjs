@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Stands in for Git with its credential manager. FAKE_GIT is a folder that holds its accounts and a log.
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const args = process.argv.slice(2);
@@ -15,12 +15,22 @@ const [a, b, c] = args;
 if (a === 'credential-manager') {
   if (b === '--version') console.log('3.1.0');
   else if (b === 'get') { const user = /username=(.+)/.exec(readFileSync(0, 'utf8'))[1]; console.log(`protocol=https\nhost=github.com\nusername=${user}\npassword=gho_secret_${user}`); }
-  else if (c === 'list') console.log(accounts.join('\n'));
+  else if (c === 'list') console.error(accounts.join('\n')); // the real one does this too
   else if (c === 'logout') { accounts = accounts.filter((x) => x !== args[3]); save(); }
   else if (c === 'login') {
     if (process.env.FAKE_SIGNIN === 'never') setInterval(() => {}, 1000);
     else setTimeout(() => { accounts.push(accounts.length ? 'second' : 'octo'); save(); }, Number(process.env.FAKE_SIGNIN) || 0);
   }
-} else if (a === 'config') process.exit(1);
-else if (a === 'clone') { mkdirSync(args.at(-1)); }
+} else if (a === 'config') {
+  if (b !== '--local' || !existsSync('.git/user')) process.exit(1);
+  console.log(readFileSync('.git/user', 'utf8'));
+} else if (a === 'remote') {
+  if (!existsSync('.git/origin')) process.exit(1);
+  console.log(readFileSync('.git/origin', 'utf8'));
+} else if (a === 'clone') {
+  if (args.at(-2).includes('missing')) { console.error('fatal: repository not found'); process.exit(128); }
+  mkdirSync(path.join(args.at(-1), '.git'), { recursive: true });
+  if (b === '-c') writeFileSync(path.join(args.at(-1), '.git', 'user'), c.split('=')[1]);
+  writeFileSync(path.join(args.at(-1), '.git', 'origin'), args.at(-2));
+}
 else console.log(`git ran ${args.join(' ')}`);

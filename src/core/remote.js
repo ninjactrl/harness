@@ -34,7 +34,7 @@ export function phoneCalls(harness) {
   return {
     state: () => {
       const s = harness.state();
-      return { remote: true, folders: folders(), settings: s.settings, chats: s.chats, plugins: [], mcp: [], allowed: [], providers: s.providers.map(({ id, name, type, needsKey, hasKey }) => ({ id, name, type, needsKey, hasKey })) };
+      return { remote: true, folders: folders(), settings: s.settings, chats: s.chats, plugins: [], mcp: [], allowed: [], github: s.github, providers: s.providers.map(({ id, name, type, needsKey, hasKey }) => ({ id, name, type, needsKey, hasKey })) };
     },
     set: ({ model, effort, mode }) => harness.set({ model, effort, mode: safe(mode) }),
     models: (id) => harness.models(id),
@@ -45,6 +45,8 @@ export function phoneCalls(harness) {
       if (folder && !folders().includes(folder)) throw new Error('Open that folder on the computer first.');
       return harness.createChat({ folder });
     },
+    githubRepos: () => harness.github.repos(),
+    openRepo: (repo, account) => harness.openRepo(repo, account),
     deleteChat: (id) => harness.deleteChat(id),
     send: (id, text, { model, mode, effort, images }) => { harness.send(id, String(text), { model, mode: safe(mode), effort, images }); },
     queue: (id, text, { model, effort, images }) => harness.queue(id, String(text), { model, effort, images }),

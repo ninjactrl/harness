@@ -38,6 +38,7 @@ async function refresh() {
       el('span', { textContent: c.title }),
       el('small', { textContent: [c.folder ? folderName(c.folder) : 'No files', c.running && 'working'].filter(Boolean).join(', ') })),
     el('button', { className: 'remove', title: 'Delete chat', ariaLabel: `Delete ${c.title}`, textContent: '×', onclick: attempt(() => removeChat(c)) }))));
+  $('new-repo').hidden = !state.github;
   $('mode').value = state.settings.mode;
   $('effort').value = state.settings.effort;
   showModel();
@@ -280,7 +281,7 @@ function paint() {
 window.harness.onEvent((e) => {
   if (e.type === 'phone') { if (e.error) toast(e.error); if ($('settings').open) drawPhone(); return; }
   if (e.type === 'update') { attempt(drawUpdates)(); return; }
-  if (e.type === 'github') { if ($('settings').open) attempt(drawGitHub)(); return; }
+  if (e.type === 'github') { attempt(refresh)(); if ($('settings').open) attempt(drawGitHub)(); return; }
   if (e.type === 'mcp') { if (e.error) toast(e.error); if ($('settings').open) attempt(drawServers)(); return; }
   // The phone was asleep or out of reach, so show what happened meanwhile.
   if (e.type === 'back') { attempt(() => (chatId ? openChat(chatId) : refresh()))(); return; }
@@ -621,7 +622,35 @@ function toolsPage(redo) {
 
 // ---- GitHub
 
-let repos = null;
+let repos = [];
+let opening = false;
+async function openRepo(name, account) {
+  if (opening) return;
+  opening = true;
+  $('repo-status').textContent = `Opening ${name}. The first time, it has to be downloaded.`;
+  $('repo-list').hidden = true;
+  try {
+    let r;
+    do r = await call('openRepo', name, account); while (r.waiting);
+    $('repos').close();
+    await openChat(r.chat);
+  } catch (err) { $('repo-status').textContent = err.message; } finally { opening = false; $('repo-list').hidden = false; }
+}
+function drawRepos() {
+  const words = $('find-repo').value.trim();
+  const found = repos.filter((r) => r.name.toLowerCase().includes(words.toLowerCase()));
+  const pick = (name, small, account) => el('button', { className: 'pick', onclick: () => openRepo(name, account) }, el('span', { textContent: name }), el('small', { textContent: small }));
+  const typed = /^(https:\/\/github\.com\/)?[\w-]+\/[\w.-]+\/?$/.test(words) && !repos.some((r) => r.name.toLowerCase() === words.toLowerCase());
+  $('repo-list').replaceChildren(...found.slice(0, 100).map((r) => pick(r.name, r.private ? 'Private' : 'Public', r.account)), ...typed ? [pick(words, 'Open this one', null)] : []);
+}
+$('find-repo').oninput = drawRepos;
+$('new-repo').onclick = async () => {
+  if (!opening) { $('repo-status').textContent = repos.length ? '' : 'Getting your repositories'; $('find-repo').value = ''; drawRepos(); }
+  $('repos').showModal();
+  if (opening) return;
+  try { repos = await call('githubRepos'); if (!opening) { $('repo-status').textContent = repos.length ? '' : 'No repositories yet. Type owner/name to open someone else\'s.'; drawRepos(); } } catch (err) { $('repo-status').textContent = err.message; }
+};
+
 async function drawGitHub() {
   const g = await call('github');
   const box = document.getElementById('github');
@@ -636,29 +665,15 @@ async function drawGitHub() {
   const many = g.accounts.length > 1;
   for (const a of g.accounts) {
     parts.push(el('div', { className: 'row device' },
-      many ? el('label', { className: 'choice' }, el('input', { type: 'radio', name: 'github-account', checked: a === g.login, onchange: attempt(async () => { repos = null; await call('githubUse', a); }) }), a) : el('span', { textContent: `Signed in as ${a}` }),
-      el('button', { type: 'button', className: 'quiet', textContent: 'Sign out', ariaLabel: `Sign out ${a}`, onclick: attempt(async () => { if (confirm(`Sign ${a} out? Git on this computer uses the same sign-in, so other programs are signed out too.`)) { repos = null; await call('githubSignOut', a); } }) })));
+      many ? el('label', { className: 'choice' }, el('input', { type: 'radio', name: 'github-account', checked: a === g.login, onchange: attempt(async () => { repos = []; await call('githubUse', a); }) }), a) : el('span', { textContent: `Signed in as ${a}` }),
+      el('button', { type: 'button', className: 'quiet', textContent: 'Sign out', ariaLabel: `Sign out ${a}`, onclick: attempt(async () => { if (confirm(`Sign ${a} out? Git on this computer uses the same sign-in, so other programs are signed out too.`)) { repos = []; await call('githubSignOut', a); } }) })));
   }
   if (many) parts.push(el('p', { className: 'status', textContent: 'Models use the account you pick here.' }));
-  parts.push(el('div', { className: 'row' }, el('button', { className: g.login ? 'quiet' : 'primary', textContent: g.login ? 'Add another account' : 'Sign in with GitHub', onclick: attempt(() => { repos = null; return call('githubSignIn'); }) })));
+  parts.push(el('div', { className: 'row' }, el('button', { className: g.login ? 'quiet' : 'primary', textContent: g.login ? 'Add another account' : 'Sign in with GitHub', onclick: attempt(() => { repos = []; return call('githubSignIn'); }) })));
   if (g.login) {
-    const name = el('input', { placeholder: 'owner/name', ariaLabel: 'Repository', spellcheck: false, autocomplete: 'off' });
-    name.setAttribute('list', 'repo-list');
-    const list = el('datalist', { id: 'repo-list' });
-    const say = el('p', { className: 'status', role: 'status' });
-    const button = el('button', { className: 'primary', textContent: 'Download and open' });
-    const fill = () => list.replaceChildren(...repos.map((r) => el('option', { value: r.name, textContent: r.private ? 'Private' : 'Public' })));
-    if (repos) fill(); else call('githubRepos').then((r) => { repos = r; fill(); }, (err) => { say.textContent = err.message; });
-    parts.push(el('section', { className: 'repo' }, el('h3', { textContent: 'Work on a repository' }), el('p', { textContent: 'Pick one, then a folder to put it in. It opens in a new chat.' }),
-      el('form', { className: 'row', onsubmit: attempt(async (e) => {
-        e.preventDefault();
-        if (!name.value.trim()) return;
-        const parent = await call('pickFolder');
-        if (!parent) return;
-        button.disabled = true;
-        say.textContent = 'Downloading';
-        try { const folder = await call('githubClone', name.value, parent); $('settings').close(); await newChat(folder); } finally { button.disabled = false; say.textContent = ''; }
-      }) }, name, list, button), say));
+    parts.push(el('section', { className: 'repo' }, el('h3', { textContent: 'Repositories' }),
+      el('p', { textContent: 'Press "New chat in a repository" on the left, or in the menu on your phone, and pick any of yours. You can work on several at once. Each one remembers its account.' }),
+      el('div', { className: 'row device' }, el('span', { textContent: `They are kept in ${g.folder}` }), el('button', { type: 'button', className: 'quiet', textContent: 'Change', onclick: attempt(async () => { const f = await call('pickFolder'); if (f) { await call('repoFolder', f); await drawGitHub(); } }) }))));
   }
   box.replaceChildren(...parts);
 }
