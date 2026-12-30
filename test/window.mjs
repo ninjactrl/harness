@@ -469,6 +469,8 @@ try {
   await page.getByRole('button', { name: /^qwen3-coder/ }).waitFor();
   await shot('3-models');
   await page.getByRole('button', { name: /^qwen3-coder/ }).click();
+  // Text typed while the list is still open goes nowhere.
+  await page.locator('#models').waitFor({ state: 'hidden' });
   await page.getByLabel('Message').fill('Fix the spelling mistake on my page');
   await page.keyboard.press('Enter');
   await page.getByText('Make this change?').waitFor();
