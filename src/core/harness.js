@@ -13,6 +13,8 @@ import { Node } from './node.js';
 import { Files, imageType } from './files.js';
 import { GitHub } from './github.js';
 import { setupTools } from './setup.js';
+import { Saves, SAVE_DAYS } from './saves.js';
+import { Balances, BILLING } from './balances.js';
 import { RELEASE_TOOLS, releaseRules, repoOf } from './releases.js';
 
 const TOOLS = [...LOCAL, WEB];
@@ -36,7 +38,7 @@ const RECENT = 20;
 const SEEN = { claude: 70, claudeBytes: 18e6, others: 12 };
 /** Settings a person can change for one model, as their name and what the model list calls them. */
 const LIMITS = ['context', 'maxOutput'];
-const EMPTY = { keys: {}, urls: {}, custom: [], models: {}, shown: {}, mcp: [], allowed: [], ollamaContext: 32768, mode: 'ask', effort: 'medium', model: null, autoUpdate: true, showSteps: false, releases: [], maxSteps: 0, github: null, repoFolder: null, rules: '', rulesPhone: null };
+const EMPTY = { keys: {}, urls: {}, custom: [], models: {}, shown: {}, mcp: [], allowed: [], ollamaContext: 32768, mode: 'ask', effort: 'medium', model: null, autoUpdate: true, showSteps: false, releases: [], maxSteps: 0, github: null, repoFolder: null, rules: '', rulesPhone: null, lowBalance: 5, balancePhone: true, lowTold: [] };
 /** Rules go along with every message, so they can't be endless. */
 const MAX_RULES = 20_000;
 
@@ -57,14 +59,31 @@ export class Harness {
   #models = new Map();
   #plugins = [];
   #repos = new Map();
+  /** Folders whose jobs can't be undone as a whole, so the person hears it once. */
+  #unsaved = new Set();
   #saving = Promise.resolve();
 
   /** lock: { available(), encrypt(text), decrypt(text) }. emit(event) tells the window what happened. */
-  constructor({ dataDir, lock, emit = () => {}, fetch = globalThis.fetch, presets = PROVIDERS, open, shrink }) {
-    Object.assign(this, { dataDir, lock, emit, fetch, presets });
+  constructor({ dataDir, lock, emit = () => {}, fetch = globalThis.fetch, presets = PROVIDERS, open, shrink, watchBalances = false }) {
+    Object.assign(this, { dataDir, lock, emit, fetch, presets, watchBalances });
     const node = new Node({ dataDir, fetch });
     this.github = new GitHub({ dataDir, fetch: (...a) => this.fetch(...a), node, chosen: () => this.#settings.github, choose: (login) => { this.#settings.github = login; return this.#saveSettings(); }, changed: () => this.emit({ type: 'github' }) });
     this.mcp = new Mcp({ servers: () => this.#settings.mcp, save: () => this.#saveSettings(), lock, open, node, checkUrl: (url) => this.#checkUrl(url), changed: () => this.emit({ type: 'mcp' }) });
+    this.saves = new Saves({ dir: path.join(dataDir, 'saves'), git: () => this.github.git() });
+    this.balances = new Balances({
+      service: (id) => this.#account(id), fetch: (...a) => this.fetch(...a), limit: () => this.#settings.lowBalance,
+      told: {
+        has: (id) => this.#settings.lowTold.includes(id),
+        set: async (id, on) => {
+          if (on === this.#settings.lowTold.includes(id)) return;
+          this.#settings.lowTold = [...this.#settings.lowTold.filter((x) => x !== id), ...(on ? [id] : [])];
+          await this.#saveSettings();
+        },
+      },
+      // local keeps an event off the phones.
+      changed: () => this.emit({ type: 'balance', local: !this.#settings.balancePhone }),
+      low: ({ name, text }) => this.emit({ type: 'lowBalance', name, text, local: !this.#settings.balancePhone }),
+    });
     this.files = new Files({ dir: path.join(dataDir, 'files'), shrink, imageFile: (id) => this.#imageFile(id) });
     this.builtin = [...TOOLS, ...this.files.tools(), ...this.github.tools(), ...RELEASE_TOOLS, ...setupTools({ mcp: this.mcp, remove: (id) => this.removeServer(id), fetch: (...a) => this.fetch(...a) })];
   }
@@ -81,6 +100,7 @@ export class Harness {
     }
     await this.files.start(new Set([...this.#chats.values()].flatMap((c) => [...c.messages, ...c.queue ?? []]).flatMap((m) => m.files ?? []).map((f) => f.id)));
     await this.loadPlugins();
+    this.#cleanSaves();
     this.mcp.start();
     this.github.refresh().catch(() => {});
   }
@@ -114,7 +134,7 @@ export class Harness {
     } catch (err) { this.#repos.delete(key); throw err; } finally { clearTimeout(timer); }
   }
 
-  close() { this.mcp.stop(); this.github.cancel(); }
+  close() { this.balances.stop(); this.mcp.stop(); this.github.cancel(); }
 
   // ---- settings
 
@@ -127,12 +147,26 @@ export class Harness {
     return [...this.presets, ...this.#settings.custom].map((p) => ({ ...p, baseURL: this.#settings.urls[p.id] ?? p.baseURL }));
   }
 
+  /** A service with its key, for asking what is left on the account. */
+  #account(id) {
+    const p = this.#all().find((x) => x.id === id);
+    if (!p || !this.#settings.keys[id]) return null;
+    try { return { id, name: p.name, baseURL: p.baseURL, key: this.lock.decrypt(this.#settings.keys[id]) }; } catch { return null; }
+  }
+
+  /** Looks up what is left with one service, or with all that have a key. */
+  async checkBalance(id = null, asked = false) {
+    await Promise.all((id ? [id] : this.#all().map((p) => p.id)).map((x) => this.balances.check(x, asked === true)));
+    return this.balances.state();
+  }
+
   /** What the window may see. Keys never leave this class. */
   state() {
-    const { keys, mode, effort, model, ollamaContext, autoUpdate, maxSteps, showSteps, rules, rulesPhone } = this.#settings;
+    const { keys, mode, effort, model, ollamaContext, autoUpdate, maxSteps, showSteps, rules, rulesPhone, lowBalance, balancePhone } = this.#settings;
     return {
-      providers: this.#all().map((p) => ({ ...p, hasKey: Boolean(keys[p.id]) })),
-      settings: { mode, effort, model, ollamaContext, autoUpdate, maxSteps, showSteps, rules, rulesPhone },
+      providers: this.#all().map((p) => ({ ...p, hasKey: Boolean(keys[p.id]), billing: BILLING[p.id] })),
+      balances: this.balances.state(),
+      settings: { mode, effort, model, ollamaContext, autoUpdate, maxSteps, showSteps, rules, rulesPhone, lowBalance, balancePhone },
       chats: [...this.#chats.values()].sort((a, b) => b.updated - a.updated).map(({ id, title, updated, folder }) => ({ id, title, updated, folder, running: this.#running.has(id) })),
       plugins: this.#plugins.map(({ name, file, error, tools }) => ({ name, file, error, tools: tools?.map((t) => t.name) ?? [] })),
       mcp: this.mcp.state(),
@@ -152,6 +186,12 @@ export class Harness {
       s.rules = rules;
     }
     if (changes.rulesSeen === true && s.rulesPhone) s.rulesPhone = { ...s.rulesPhone, seen: true };
+    if (changes.lowBalance !== undefined) {
+      if (!(typeof changes.lowBalance === 'number' && changes.lowBalance >= 0 && changes.lowBalance <= 100_000)) throw new Error('Type an amount like 5 or 12.50, or 0 for no warning.');
+      s.lowBalance = Math.round(changes.lowBalance * 100) / 100;
+      await this.balances.judge();
+    }
+    if (typeof changes.balancePhone === 'boolean') s.balancePhone = changes.balancePhone;
     if (MODES.includes(changes.mode)) s.mode = changes.mode;
     if (['low', 'medium', 'high', 'xhigh', 'max'].includes(changes.effort)) s.effort = changes.effort;
     if (changes.model?.provider && changes.model?.id) s.model = { provider: String(changes.model.provider), id: String(changes.model.id) };
@@ -170,7 +210,9 @@ export class Harness {
       this.#settings.keys[id] = this.lock.encrypt(key.trim());
     } else delete this.#settings.keys[id];
     this.#models.delete(id);
+    await this.balances.forget(id);
     await this.#saveSettings();
+    if (key && this.watchBalances) this.balances.check(id).catch(() => {});
   }
 
   async setUrl(id, url) {
@@ -386,6 +428,7 @@ export class Harness {
     for (const m of c?.messages ?? []) for (const i of [...m.images ?? [], ...(m.results ?? []).flatMap((r) => r.images ?? [])]) await fs.rm(this.#imageFile(i.id), { force: true });
     for (const m of c?.messages ?? []) for (const r of m.results ?? []) if (r.undo) await fs.rm(this.#undoFile(r.undo), { force: true });
     await fs.rm(path.join(this.dataDir, 'chats', `${id}.json`), { force: true });
+    if (c?.messages.some((m) => m.save)) this.#cleanSaves();
   }
 
   async #saveChat(c) {
@@ -431,13 +474,17 @@ export class Harness {
   #begin(c, text, { model, mode, effort, images, files, item }) {
     const { id } = c;
     const abort = new AbortController();
-    const run = { abort, mode, item: item?.id };
+    const run = { abort, mode, item: item?.id, folder: c.folder };
+    // Two jobs in one folder share its files, so undoing one can touch the other's work.
+    for (const other of this.#running.values()) if (c.folder && other.folder === c.folder) { other.shared = true; run.shared = true; }
     this.#running.set(id, run);
-    run.done = this.#run(c, text, { model, effort, run, images, files, item }).then((finished) => {
+    run.done = this.#run(c, text, { model, effort, run, images, files, item }).then(async (finished) => {
+      await this.#closeSave(c, run);
       this.#running.delete(id);
       // After Stop or an error, waiting messages stay where they are until the person sends them.
       const next = run.next ? c.queue?.find((q) => q.id === run.next) : finished && c.queue?.[0];
       this.emit({ type: 'done', chat: id, ended: run.ended, more: Boolean(next) });
+      if (this.watchBalances) this.balances.after(model.provider);
       if (next) this.#deliver(c, next, run.mode);
     });
     return run.done;
@@ -560,7 +607,8 @@ export class Harness {
       if (!cache.has(i.id)) cache.set(i.id, (await fs.readFile(this.#imageFile(i.id))).toString('base64'));
       return { ...i, data: cache.get(i.id) };
     };
-    return Promise.all(c.messages.map(async (m) => {
+    return Promise.all(c.messages.map(async (full) => {
+      const m = full.note ? { ...full, text: `${full.note}\n\n${full.text}` } : full;
       if (m.results?.some((r) => r.images)) {
         return { ...m, results: await Promise.all(m.results.map(async (r) => {
           if (!r.images) return r;
@@ -624,7 +672,9 @@ export class Harness {
       if (!c.messages.length) c.title = text.trim().split('\n')[0].slice(0, 60) || files[0]?.name.slice(0, 60) || 'Image';
       if (item) await this.#setQueue(c, c.queue.filter((q) => q !== item));
       run.item = null;
-      await this.#add(c, { role: 'user', text, ...(attached.length && { images: attached }), ...(files.length && { files }) });
+      const note = this.#undoNote(c);
+      run.message = { role: 'user', text, ...(note && { note }), ...(attached.length && { images: attached }), ...(files.length && { files }) };
+      await this.#add(c, run.message);
       this.files.sent(files);
 
       const model = await find();
@@ -707,6 +757,10 @@ export class Harness {
       const ask = tool.must || run.mode !== 'full' && (warning || (tool.asks ? !this.#settings.allowed.includes(tool.name) : tool.kind === 'command') || (tool.kind === 'edit' && run.mode !== 'edits'));
       const yes = !ask || await this.#ask(c.id, { call, install, kind: tool.kind, change, warning, server: tool.server, always: Boolean(tool.asks && !warning) }, run);
       if (!yes) return { error: true, output: signal.aborted ? this.#stopped(run) : 'The person said no to this.', denied: true };
+      if (c.folder && !tool.must && (tool.kind !== 'read' || tool.server)) {
+        await this.#makeSave(c, run);
+        if (signal.aborted) return { error: true, output: this.#stopped(run) };
+      }
       if (!plan) {
         const out = await tool.run(call.input, { chat: c, folder: c.folder, signal, values: yes.values, prepare: (command) => this.#untilStopped(this.github.prepare(command, c.folder), signal) });
         const pictures = out?.pictures && await this.#keepPictures(out.pictures, Boolean(tool.server));
@@ -721,6 +775,64 @@ export class Harness {
       await fs.writeFile(plan.file, plan.after);
       return { output: plan.before === null ? 'File created.' : 'File changed.', undo, change };
     } catch (err) { return { error: true, output: err.message }; }
+  }
+
+  // ---- undoing a whole job
+
+  /** Before the first step of a job that can change something, remembers how the project's files are. */
+  async #makeSave(c, run) {
+    if (run.save) return;
+    run.save = randomUUID();
+    try {
+      // The first time, this can mean waiting for Git to be downloaded.
+      await this.#untilStopped(this.saves.make(run.save, c.folder, run.abort.signal), run.abort.signal);
+      run.message.save = { id: run.save, at: Date.now() };
+      await this.#saveChat(c);
+    } catch (err) {
+      if (run.abort.signal.aborted || this.#unsaved.has(c.folder)) return;
+      this.#unsaved.add(c.folder);
+      this.emit({ type: 'note', chat: c.id, text: `Jobs in this folder can't be undone as a whole: ${err.message} Single file changes still can.` });
+    }
+  }
+
+  async #closeSave(c, run) {
+    const save = run.message?.save;
+    if (!save) return;
+    if (run.shared) save.shared = true;
+    // When this fails, the job can still be undone: its files are then compared at that moment.
+    save.files = await this.saves.close(save.id).catch(() => undefined);
+    if (save.files === 0) delete run.message.save;
+    await this.#saveChat(c).catch(() => {});
+    if (save.files !== 0) this.emit({ type: 'saved', chat: c.id, save: { ...save } });
+  }
+
+  /** Puts a project's files back to how they were before a job, or takes that back. Returns { newer } when that would lose later changes. */
+  async undoJob(chatId, id, { back = false, force = false } = {}) {
+    const c = this.#chats.get(chatId);
+    const save = c?.messages.find((m) => m.save?.id === id)?.save;
+    if (!save) throw new Error('This save point is gone.');
+    if ([...this.#running.values()].some((r) => r.folder === c.folder)) throw new Error('A chat is still working in this folder. Wait until it is done, or stop it first.');
+    if (Boolean(save.undone) !== Boolean(back)) throw new Error(back ? 'This job was already brought back.' : 'This job was already undone.');
+    const done = await this.saves.undo(id, { back: back === true, force: force === true });
+    if (done.newer) return done;
+    save.undone = !back;
+    await this.#saveChat(c);
+    this.emit({ type: 'undone', chat: chatId, id, undone: save.undone });
+    return done;
+  }
+
+  /** Tells the model about jobs undone since its last answer. */
+  #undoNote(c) {
+    const changed = c.messages.filter((m) => m.save && Boolean(m.save.undone) !== Boolean(m.save.told));
+    for (const { save } of changed) save.told = Boolean(save.undone);
+    return changed.map((m) => `[From the app: the person ${m.save.undone ? 'undid' : 'brought back'} the file changes of the job "${m.text.trim().split('\n')[0].slice(0, 100)}". Read files again before you rely on them. Commits and anything outside the project folder were not touched.]`).join('\n');
+  }
+
+  /** Save points go after a while, and with their chat. */
+  #cleanSaves() {
+    const since = Date.now() - SAVE_DAYS * 24 * 3600_000;
+    const keep = (id) => [...this.#running.values()].some((r) => r.save === id) || [...this.#chats.values()].some((c) => c.messages.some((m) => m.save?.id === id && m.save.at > since));
+    this.saves.clean(keep).catch(() => {});
   }
 
   #untilStopped(job, signal) {

@@ -112,11 +112,18 @@ async function openChat(id) {
   drawReleases();
   showUsage();
   if (!chat.messages.length) log.append(el('div', { className: 'empty' }, el('p', { textContent: chat.folder ? `Ready to work in ${folderName(chat.folder)}. Changes and commands wait for your OK unless you choose otherwise below.` : 'Ask anything. To let the model work on files and run commands, open a folder. You can do that now or later in this chat.' })));
-  for (const m of chat.messages) addMessage(m);
+  let save = null;
+  for (const m of chat.messages) {
+    if (m.role === 'user') { if (save) jobLine(save); save = m.save; }
+    addMessage(m);
+  }
+  if (save && !chat.running) jobLine(save);
   for (const e of chat.waiting) showAsk(e);
   setRunning(chat.running);
   log.scrollTop = log.scrollHeight;
   await refresh();
+  showUsage();
+  checkBalance();
 }
 
 /** The switch above a chat in a GitHub repository. */
@@ -150,7 +157,38 @@ function welcome() {
     el('button', { className: 'primary', textContent: connected ? 'New chat in a folder' : 'Open Settings', onclick: connected ? $('new-folder').onclick : () => $('open-settings').click() })));
 }
 
-const showUsage = () => { const u = chat.usage; $('usage').textContent = u.input + u.output ? `${short(u.input)} tokens in, ${short(u.output)} out` : ''; };
+/** What is left with the service in use shares the quiet line at the top right. */
+function showUsage() {
+  const u = chat.usage;
+  const id = state.settings.model?.provider;
+  const b = state.balances[id];
+  $('usage').replaceChildren(...[
+    u.input + u.output > 0 && el('span', { textContent: `${short(u.input)} tokens in, ${short(u.output)} out` }),
+    b?.text && el('span', { className: b.low ? 'balance low' : 'balance', title: `${state.providers.find((p) => p.id === id)?.name}, checked at ${clock(b.at)}`, textContent: b.text }),
+  ].filter(Boolean));
+}
+
+// ---- what is left with each service
+
+const clock = (t) => new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+const day = (t) => new Date(t).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+/** Asks in the background. The answer arrives as an event. */
+const checkBalance = () => { const id = state.settings.model?.provider; if (id) call('checkBalance', id).catch(() => {}); };
+const balanceOf = (id) => { const n = el('span', { className: 'balance' }); n.dataset.balance = id; return n; };
+const detailsOf = (id) => { const n = el('p', { className: 'balance-details' }); n.dataset.details = id; return n; };
+/** Fills every place that shows a balance and leaves the rest of the page alone, so nothing half typed is lost. */
+function drawBalances() {
+  for (const n of document.querySelectorAll('[data-balance]')) {
+    const b = state.balances[n.dataset.balance];
+    n.textContent = b?.text ?? '';
+    n.classList.toggle('low', Boolean(b?.low));
+  }
+  for (const n of document.querySelectorAll('[data-details]')) {
+    const b = state.balances[n.dataset.details];
+    n.textContent = !b ? '' : [...b.details.map((d) => (d.resets ? `${d.text}, resets ${day(d.resets)}.` : d.text.replace(/\.?$/, '.'))), b.error ? `The balance couldn't be read. ${b.error}` : `Checked at ${clock(b.at)}.`].join(' ');
+  }
+  if (chat) showUsage();
+}
 
 function setRunning(on) {
   $('stop').hidden = !on;
@@ -299,6 +337,39 @@ function unlift(card) {
   card.place = null;
 }
 
+/** Under a finished job that changed files: puts them all back, and can take that back too. */
+function jobLine(save) {
+  const text = el('span', {});
+  const button = el('button', { type: 'button', className: 'quiet undo' });
+  const line = el('div', { className: 'job' }, text, button);
+  line.dataset.save = save.id;
+  line.draw = (undone) => {
+    save.undone = undone;
+    text.textContent = undone ? 'This job was undone' : save.files ? `This job changed ${save.files} ${save.files === 1 ? 'file' : 'files'}` : 'This job was cut short';
+    button.textContent = undone ? 'Bring it back' : 'Undo job';
+  };
+  button.onclick = attempt(async () => {
+    const into = chatId;
+    const back = Boolean(save.undone);
+    if (!back && save.shared && !confirm('Another chat worked in this folder at the same time. Undoing this job can also undo its changes. Undo anyway?')) return;
+    button.disabled = true;
+    try {
+      let r = await call('undoJob', into, save.id, { back });
+      if (r.newer) {
+        const some = r.newer.slice(0, 5).join('\n') + (r.newer.length > 5 ? `\nand ${r.newer.length - 5} more` : '');
+        if (!confirm(`Changed again since then:\n\n${some}\n\nReplace anyway? ${back ? 'The newer changes are lost.' : 'You can still press "Bring it back" afterwards.'}`)) return;
+        r = await call('undoJob', into, save.id, { back, force: true });
+      }
+      const left = r.left?.length ? ` Not touched, because the app has no copy: ${r.left.slice(0, 3).join(', ')}${r.left.length > 3 ? ` and ${r.left.length - 3} more` : ''}.` : '';
+      toast(`${r.files ? `${back ? 'Brought back' : 'Put back'} ${r.files} ${r.files === 1 ? 'file' : 'files'}.` : 'The files were already that way.'}${left}`);
+    } finally { button.disabled = false; }
+  });
+  line.draw(Boolean(save.undone));
+  steps = null;
+  shownWho = '';
+  put(line);
+}
+
 function changes(d) {
   const line = (sign, t) => el('div', { className: sign === '+' ? 'add' : 'del', textContent: `${sign} ${t}` });
   return el('div', { className: 'diff' }, el('p', { textContent: d.isNew ? 'New file' : `From line ${d.line}` }),
@@ -404,6 +475,8 @@ function paint() {
 window.harness.onEvent((e) => {
   if (e.type === 'phone') { if (e.error) toast(e.error); if ($('settings').open) drawPhone(); return; }
   if (e.type === 'releases') { if (chat && chat.releases?.repo?.toLowerCase() === e.repo.toLowerCase()) { chat.releases = { repo: chat.releases.repo, on: e.on }; drawReleases(); } return; }
+  if (e.type === 'balance') { attempt(async () => { await refresh(); drawBalances(); })(); return; }
+  if (e.type === 'lowBalance') { toast(`${e.name} is running low: ${e.text}.`); return; }
   if (e.type === 'settings') { attempt(async () => { if (!state.remote && $('settings').open && tab === 'rules' && typedRules === null) await openSettings('rules'); else await refresh(); })(); return; }
   if (e.type === 'update') { attempt(drawUpdates)(); return; }
   if (e.type === 'github') { attempt(refresh)(); if ($('settings').open && !state.remote) attempt(drawGitHub)(); return; }
@@ -416,7 +489,9 @@ window.harness.onEvent((e) => {
   })(); return; }
   if (e.type === 'done' || (e.type === 'message' && !state.chats.some((c) => c.id === e.chat))) refresh();
   if (e.chat !== chatId) return;
-  if (e.type === 'queue') { chat.queue = e.queue; drawQueue(); }
+  if (e.type === 'saved') jobLine(e.save);
+  else if (e.type === 'undone') log.querySelector(`[data-save="${e.id}"]`)?.draw(e.undone);
+  else if (e.type === 'queue') { chat.queue = e.queue; drawQueue(); }
   else if (e.type === 'usage') { chat.usage = e.usage; showUsage(); }
   else if (e.type === 'thinking') { if ($('stop').hidden) setRunning(true); pending.clear(); drawNow(); }
   else if (e.type === 'text') { liveNode().text += e.text; paint(); }
@@ -613,7 +688,7 @@ function drawModels() {
   const want = $('find').value.toLowerCase();
   $('model-list').replaceChildren(...state.providers.filter((p) => usable(p) || Array.isArray(lists.get(p.id))).map((p) => {
     const list = lists.get(p.id);
-    const box = el('section', {}, el('h3', { textContent: p.name }));
+    const box = el('section', {}, el('div', { className: 'service-head' }, el('h3', { textContent: p.name }), balanceOf(p.id)));
     if (!list) box.append(el('p', { textContent: 'Looking for models' }));
     else if (list instanceof Error) box.append(el('p', { textContent: list.message }));
     else {
@@ -624,7 +699,7 @@ function drawModels() {
       for (const m of found.slice(0, 300)) {
         const about = [m.context && `${short(m.context)} context`, m.images && 'sees images', !m.tools && 'no tools'].filter(Boolean).join(', ');
         const open = editing?.provider === p.id && editing.id === m.id;
-        const pick = el('button', { className: 'pick', onclick: attempt(async () => { await call('set', { model: { provider: p.id, id: m.id } }); $('models').close(); await refresh(); $('input').focus(); }) },
+        const pick = el('button', { className: 'pick', onclick: attempt(async () => { await call('set', { model: { provider: p.id, id: m.id } }); $('models').close(); await refresh(); if (chat) showUsage(); checkBalance(); $('input').focus(); }) },
           el('span', { textContent: m.name }), el('small', { textContent: about }));
         box.append(el('div', { className: 'model' }, pick, p.type !== 'anthropic' && el('button', { className: 'gear', title: 'Model settings', ariaLabel: `Settings for ${m.name}`, ariaExpanded: String(open), textContent: '⚙', onclick: () => { editing = open ? null : { provider: p.id, id: m.id, node: modelForm(p, m) }; drawModels(); } })));
         if (open) box.append(editing.node);
@@ -637,6 +712,7 @@ function drawModels() {
     }
     return box;
   }).filter(Boolean));
+  drawBalances();
   if (!$('model-list').childElementCount) $('model-list').append(el('p', { textContent: 'Every model is turned off.' }));
 }
 $('find').oninput = drawModels;
@@ -935,10 +1011,21 @@ async function drawSettings() {
   const memory = el('select', { ariaLabel: 'Ollama chat memory' }, ...[8192, 16384, 32768, 65536, 131072].map((n) => el('option', { value: n, textContent: `${n / 1024}K tokens`, selected: n === state.settings.ollamaContext })));
   memory.onchange = attempt(() => call('set', { ollamaContext: Number(memory.value) }));
   const remember = el('section', {}, el('h3', { textContent: 'Ollama chat memory' }), el('p', { textContent: 'For models on your own computer. More lets a model remember longer chats, but needs more graphics memory. Lower it if Ollama is slow or runs out.' }), memory);
+  const amount = el('input', { type: 'number', min: 0, max: 100000, step: 'any', inputMode: 'decimal', value: state.settings.lowBalance, ariaLabel: 'Warn me below this amount' });
+  amount.onchange = attempt(async () => {
+    try { await call('set', { lowBalance: Number(amount.value) }); } finally { await refresh(); amount.value = state.settings.lowBalance; drawBalances(); }
+    toast(state.settings.lowBalance ? `You get a warning below $${state.settings.lowBalance}.` : 'Low balance warnings are off.');
+  });
+  const again = el('button', { type: 'button', className: 'quiet', textContent: 'Check balances now', onclick: attempt(async () => { again.disabled = true; try { await call('checkBalance', null, true); await refresh(); drawBalances(); } finally { again.disabled = false; } }) });
+  const warn = el('section', {}, el('h3', { textContent: 'Low balance' }),
+    el('p', { textContent: 'Get a warning when what is left with a service drops below this amount, also on phones with notifications on. Plans that count in percent warn below 10%. Use 0 for no warnings.' }),
+    el('div', { className: 'row' }, el('label', { className: 'amount' }, 'Warn me below $', amount), again),
+    !state.remote && el('label', { className: 'choice' }, el('input', { type: 'checkbox', checked: state.settings.balancePhone, onchange: attempt((e) => call('set', { balancePhone: e.target.checked })) }), 'Show balances and warnings on linked phones'));
+  const fill = () => { drawBalances(); call('checkBalance', null).catch(() => {}); };
   if (state.remote) {
     $('settings-body').replaceChildren(el('section', {}, el('h3', { textContent: 'Services' }), el('p', { textContent: 'Keys and addresses can only be changed at your computer.' }),
-      ...state.providers.map((p) => el('div', { className: 'row device' }, el('span', { textContent: p.name }), el('small', { textContent: p.hasKey ? 'Key saved' : p.needsKey ? 'No key yet' : 'No key needed' })))), remember);
-    return;
+      ...state.providers.map((p) => el('div', { className: 'row device' }, el('span', { textContent: p.name }), balanceOf(p.id), el('small', { textContent: p.hasKey ? 'Key saved' : p.needsKey ? 'No key yet' : 'No key needed' })))), ...(state.settings.balancePhone ? [warn] : []), remember);
+    return fill();
   }
   const services = state.providers.map((p) => {
     const status = el('p', { className: 'status', textContent: p.hasKey ? 'Key saved' : p.needsKey ? 'No key yet' : 'No key needed' });
@@ -948,7 +1035,8 @@ async function drawSettings() {
     form.onsubmit = attempt(async (e) => { e.preventDefault(); if (!key.value.trim()) return; await call('setKey', p.id, key.value); key.value = ''; await refresh(); await check(); });
     if (p.hasKey) form.append(el('button', { type: 'button', className: 'quiet', textContent: 'Remove key', onclick: redo(() => call('setKey', p.id, null)) }));
     if (p.custom) form.append(el('button', { type: 'button', className: 'quiet', textContent: 'Remove service', onclick: redo(() => call('removeProvider', p.id)) }));
-    const box = el('section', {}, el('h3', { textContent: p.name }), status, form);
+    const box = el('section', {}, el('div', { className: 'service-head' }, el('h3', { textContent: p.name }), balanceOf(p.id)), status, detailsOf(p.id), form);
+    if (p.hasKey && p.billing) box.append(el('p', {}, `${p.name} doesn't tell apps what is left. `, el('a', { href: p.billing, textContent: 'See your balance there' })));
     if (p.editable) {
       const url = el('input', { value: p.baseURL, ariaLabel: `${p.name} address`, spellcheck: false });
       box.append(el('form', { className: 'row', onsubmit: redo((e) => { e.preventDefault(); return call('setUrl', p.id, url.value); }) }, url, el('button', { className: 'quiet', textContent: 'Save address' })));
@@ -960,10 +1048,11 @@ async function drawSettings() {
   const url = el('input', { placeholder: 'https://example.com/v1', ariaLabel: 'Service address', spellcheck: false });
   $('settings-body').replaceChildren(
     el('p', { textContent: 'Keys are locked with your Windows account and stay on this computer. Messages, and any files a model reads, go to the service you pick. With Ollama or LM Studio on this computer, they stay here.' }),
-    ...services,
+    ...services, warn,
     el('section', {}, el('h3', { textContent: 'Add another service' }), el('p', { textContent: 'Works with any service that offers an OpenAI-compatible address.' }),
       el('form', { className: 'row', onsubmit: redo((e) => { e.preventDefault(); return call('addProvider', { name: name.value, baseURL: url.value }); }) }, name, url, el('button', { className: 'primary', textContent: 'Add' }))),
     remember);
+  fill();
 }
 $('open-settings').onclick = attempt(async () => { document.body.classList.remove('menu'); await openSettings(); });
 $('rules-note').onclick = attempt(() => openSettings('rules'));

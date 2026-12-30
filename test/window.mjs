@@ -58,6 +58,8 @@ await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const pushed = [];
 const pushPhone = fakePhone('https://fcm.googleapis.com/fcm/send/test-phone');
 const hub = http.createServer(async (req, res) => {
+  // And it plays OpenRouter, for the balance.
+  if (req.url === '/api/v1/credits') return res.end(JSON.stringify({ data: { total_credits: 20, total_usage: 7.6 } }));
   // The same stand-in takes the notifications for the phone.
   if (req.url === '/fcm/send/test-phone') { const parts = []; for await (const c of req) parts.push(c); pushed.push(pushPhone.open(Buffer.concat(parts))); res.statusCode = 201; return res.end(); } res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(req.headers.authorization.endsWith('octo') ? [{ full_name: 'octo/website', private: false, pushed_at: '2026-01-02' }, { full_name: 'octo/a-repository-with-quite-a-long-name', private: true, pushed_at: '2026-01-01' }] : [{ full_name: 'second/shop', private: true, pushed_at: '2026-01-03' }])); });
 await new Promise((r) => hub.listen(0, '127.0.0.1', r));
@@ -129,6 +131,7 @@ async function phone() {
     assert.equal(new URL(p.url()).hash, '');
     await page.getByText(/^iPhone, added/).waitFor();
     assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await p.getByRole('button', { name: 'Undo job' }).first().scrollIntoViewIfNeeded();
     if (shots) await p.screenshot({ path: path.join(shots, '13-phone-chat.png') });
     await p.getByRole('button', { name: 'Chats' }).click();
     await p.waitForTimeout(300);
@@ -249,7 +252,8 @@ async function phoneSettings(p) {
   const tab = (name) => p.locator('#tabs').getByRole('button', { name, exact: true }).click();
   const size = p.viewportSize();
   await p.getByText('Keys and addresses can only be changed at your computer.').waitFor();
-  assert.equal(await p.locator('#settings-body input').count(), 0);
+  assert.equal(await p.locator('#settings-body input:not([type=number])').count(), 0);
+  if (process.platform === 'win32') await p.locator('.device').filter({ hasText: 'OpenRouter' }).getByText('$12.40 left').waitFor();
   await tab('Rules');
   await p.getByLabel('Rules for all chats').fill('Written on the phone.');
   await p.getByRole('button', { name: 'Save rules' }).click();
@@ -440,6 +444,21 @@ try {
     assert.ok(JSON.parse(saved).keys.openrouter, 'the key was saved');
     assert.doesNotMatch(saved, /sk-window-test/);
   }
+  // The installed app never uses the stand-in for OpenRouter, so this is for the development copy.
+  if (process.platform === 'win32' && !built) {
+    // The balance shows beside the service, and drops below an amount the person sets.
+    const balance = page.locator('#settings-body section').filter({ has: page.getByRole('heading', { name: 'OpenRouter', exact: true }) }).locator('.balance');
+    await balance.getByText('$12.40 left').waitFor();
+    await page.getByLabel('NanoGPT key').fill('half typed');
+    await page.getByLabel('Warn me below this amount').fill('20');
+    await page.getByLabel('Warn me below this amount').press('Tab');
+    await page.locator('.balance.low').getByText('$12.40 left').waitFor();
+    assert.equal(await page.getByLabel('NanoGPT key').inputValue(), 'half typed');
+    await balance.scrollIntoViewIfNeeded();
+    await shot('55-balance');
+    await page.getByLabel('Warn me below this amount').scrollIntoViewIfNeeded();
+    await shot('56-low-balance');
+  }
   await page.locator('#settings [data-close]').click();
 
   await app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ filePaths: [f] }); }, folder);
@@ -461,21 +480,39 @@ try {
   assert.match(await fs.readFile(path.join(folder, 'index.html'), 'utf8'), /Welcome to/);
   assert.equal(await page.locator('#log img').count(), 0);
   // The steps are folded into one line each, and open when asked.
-  assert.equal(await page.getByRole('button', { name: 'Undo' }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Undo', exact: true }).count(), 0);
   assert.equal(await page.locator('#log .call:visible, .now').count(), 0);
   await shot('36-folded');
   await page.getByText('Changed 1 file, ran 1 command, looked at files').click();
-  assert.equal(await page.getByRole('button', { name: 'Undo' }).count(), 1);
+  assert.equal(await page.getByRole('button', { name: 'Undo', exact: true }).count(), 1);
   await shot('5-done');
+  // The whole job goes back in one click, and forward again.
+  await page.getByText('This job changed 1 file').waitFor();
+  await page.getByRole('button', { name: 'Undo job' }).click();
+  await page.getByText('This job was undone').waitFor();
+  assert.match(await fs.readFile(path.join(folder, 'index.html'), 'utf8'), /Welcom to/);
+  await shot('57-job-undone');
+  await page.getByRole('button', { name: 'Bring it back' }).click();
+  await page.getByText('This job changed 1 file').waitFor();
+  assert.match(await fs.readFile(path.join(folder, 'index.html'), 'utf8'), /Welcome to/);
+  // Newer work is only replaced after a question.
+  await fs.writeFile(path.join(folder, 'index.html'), 'my own work');
+  let question = '';
+  page.once('dialog', (d) => { question = d.message(); d.dismiss(); });
+  await page.getByRole('button', { name: 'Undo job' }).click();
+  await page.waitForFunction(() => !document.querySelector('.job button').disabled);
+  assert.match(question, /index\.html/);
+  assert.equal(await fs.readFile(path.join(folder, 'index.html'), 'utf8'), 'my own work');
+  await fs.writeFile(path.join(folder, 'index.html'), '<h1>Welcome to the shop</h1>\n<p>Open 9 to 5</p>\n');
 
   await app.close();
   app = await _electron.launch(options);
   page = await app.firstWindow();
   watch();
   await page.getByRole('heading', { name: 'Fixed' }).waitFor();
-  await page.getByText('Changed 1 file').click();
-  await page.getByRole('button', { name: 'Undo' }).click();
-  await page.getByText('Undone').waitFor();
+  await page.getByText('Changed 1 file, ran 1 command').click();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await page.getByText('Undone', { exact: true }).waitFor();
   assert.match(await fs.readFile(path.join(folder, 'index.html'), 'utf8'), /Welcom to/);
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('6-dark');
@@ -511,6 +548,18 @@ try {
   await app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ filePaths: [f] }); }, folder);
   await toolsAndModels();
   await page.evaluate((f) => window.harness.call('repoFolder', f), await fs.mkdtemp(path.join(os.tmpdir(), 'repositories-')));
+  if (process.platform === 'win32' && !built) {
+    // The service in use shows its balance in the line at the top.
+    const use = async (model) => { await page.evaluate((m) => window.harness.call('set', { model: m }), model); await page.locator('#chats .current .chat').click(); };
+    await use({ provider: 'openrouter', id: 'some/model' });
+    await page.locator('#usage').getByText('$12.40 left').waitFor();
+    await shot('58-balance-in-chat');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await shot('59-balance-dark');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await use({ provider: 'ollama', id: 'qwen3-coder:30b' });
+    await page.locator('#usage .balance').waitFor({ state: 'detached' });
+  }
   if (!built) await phone();
   assert.deepEqual(errors, []);
   console.log('The window works from start to finish.');

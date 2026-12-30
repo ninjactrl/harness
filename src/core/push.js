@@ -52,6 +52,7 @@ export async function push(fetch, { jwk, open }, { endpoint, keys }, notice) {
 const ENDED = { done: 'The job is done.', paused: 'Paused. It needs a word from you to go on.', error: 'It stopped because of a problem.' };
 /** What a phone should hear about an event, or null. Jobs you stopped and answers with a next message waiting stay quiet. */
 export function noticeOf(event, chats) {
+  if (event.type === 'lowBalance') return { title: `${event.name} is running low`, body: `${event.text}.` };
   const body = event.type === 'ask' ? 'It needs your OK to go on.' : event.type === 'done' && !event.more ? ENDED[event.ended] : null;
   const chat = body && chats().find((c) => c.id === event.chat);
   return chat ? { title: chat.title, body, chat: chat.id } : null;

@@ -96,6 +96,9 @@ dialog{width:100vw;max-width:100vw;max-height:92dvh}.model-form{grid-template-co
 }
 @media(prefers-reduced-motion:reduce){nav{transition:none!important}}
 .spaced{margin:12px 0}dialog ol{margin:0 0 12px;padding-left:22px;color:var(--soft)}.alone form{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;width:100%;max-width:380px;margin-top:14px}.alone input{flex:1 1 180px;min-width:0}.alone .error{color:var(--bad)}.alone .error:empty{display:none}
+.service-head{display:flex;justify-content:space-between;align-items:baseline;gap:14px}.balance{color:var(--text);font-size:14px;text-align:right}.balance.low{color:var(--bad);font-weight:650}.balance-details:empty,.balance:empty{display:none}.balance-details{font-size:13px}.device .balance{flex:none;max-width:60%}.device .balance:not(:empty)+small{display:none}
+#usage span{display:block;text-align:right}#usage .balance:not(.low){color:inherit}#usage .balance{font-size:13px}.amount{display:flex;align-items:center;gap:8px}.amount input{width:96px}
+.job{display:flex;align-items:center;gap:12px;color:var(--soft);font-size:14px}.job .undo{color:var(--text)}
 #rules{min-height:200px}@media(max-width:700px){#rules{height:200px;min-height:120px}}#phone .row+p{margin-top:12px}#rules+.row{margin:10px 0 14px}#rules+.row .status{color:var(--soft)}
 #tabs{display:flex;flex-wrap:wrap;gap:4px;padding:10px 20px 0;border-bottom:1px solid var(--line)}#tabs button{background:none;border:0;border-bottom:3px solid transparent;border-radius:0;padding:8px 12px;color:var(--soft)}#tabs button[aria-pressed=true]{color:inherit;border-color:var(--green);font-weight:650}
 .foot{padding:12px 20px;border-top:1px solid var(--line)}

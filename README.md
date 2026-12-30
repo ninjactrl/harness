@@ -124,6 +124,26 @@ You can keep typing. **Queue** puts your message in line, and it goes in when th
 
 Jobs run until they are done. The app pauses one when the model keeps repeating the same step with the same result. To also pause after 100, 250 or 500 steps, for example to limit what a paid model can cost, use **Settings**, **Tools**, **Long jobs**.
 
+## Undo a job
+
+When a job changed files in your project, a line below it says how many. **Undo job** puts them all back to how they were before the job, including what commands changed, deleted or made. **Bring it back** reverses that. If files changed again after the job, the app names them and asks first.
+
+- It covers the files in the project folder. It can't take back what happened elsewhere, such as a push to GitHub, an installed program or a sent message.
+- Your project's own Git history stays as it is. If the job made commits, those stay too, and the undone files show up as new changes.
+- Files your project tells Git to ignore, `node_modules`, other repositories inside the folder and files over 50 MB are not saved, so they are not put back.
+- The copies are kept in the app's own folder for 30 days, or until you delete the chat. A folder with more than 2 GB or 100,000 files is too big. The app then says so, and single file changes can still be undone.
+- Two chats working in one folder at the same time share its files, so the app warns you before it undoes one of them.
+
+## What is left on your account
+
+Under **Settings**, **Services**, the balance shows beside each service with a key: Ollama Cloud, NanoGPT, DeepSeek and OpenRouter. The model list shows it too, and for the service in use it is in the line at the top right of a chat. Hold the mouse on it to see when it was checked.
+
+- The app looks when you open a chat or Settings, switch models or finish a job, at most once a minute. The service itself can be a little behind.
+- **Warn me below** sets when you get a warning, once each time a balance drops below it. Plans that count in percent warn below 10%. Use 0 for no warnings.
+- A switch keeps balances and warnings off your phones.
+- Some OpenRouter keys can't see the balance. The app then shows what is left on that key, or what it spent this month.
+- Claude and OpenAI don't tell apps what is left, so there is a link to their site. Models on your own computer cost nothing.
+
 ## Updates
 
 The installed app looks for a new version once a day and downloads it in the background. Press **Restart to update**, or close the app and it goes in then. Settings, keys and chats stay. **Settings**, **About** has a switch to turn this off. Versions before 0.5.0 can't update themselves: quit the app and run the new installer once, without uninstalling.

@@ -1,5 +1,13 @@
 # What's new
 
+## 1.1.0
+
+- Undo a whole job. When a job changed files, **Undo job** below it puts them all back in one tap, including what commands changed, deleted or made. **Bring it back** reverses that. It works from your phone too.
+- The app asks before it replaces files that changed again after the job. Your project's own Git history is never touched.
+- See what is left on your account. **Settings**, **Services** shows it beside Ollama Cloud, NanoGPT, DeepSeek and OpenRouter, and so does the model list. For the service you are using, it is also in the quiet line at the top right.
+- Get a warning when a service drops below an amount you choose under **Settings**, **Services**, also on phones with notifications on. It starts at $5.
+- Balances can be kept off your phones. Claude and OpenAI don't tell apps what is left, so those link to your balance on their site.
+
 ## 1.0.0
 
 - Get a notification on your phone when a job is done, pauses, runs into a problem or needs your OK, even when the phone is locked. Turn it on under **Settings**, **Notifications** on the phone. Each phone has its own switch, which you can also change on the computer under **Settings**, **Phone**.

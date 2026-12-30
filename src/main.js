@@ -65,6 +65,8 @@ const calls = {
   openRepo: (repo, account) => harness.openRepo(repo, account),
   repoFolder: (folder) => harness.setRepoFolder(folder),
   undo: (chat, id) => harness.undo(chat, id),
+  undoJob: (chat, id, options) => harness.undoJob(chat, id, options),
+  checkBalance: (id, asked) => harness.checkBalance(id, asked),
   pickFolder: async () => (await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] })).filePaths[0] ?? null,
   update: () => updates.state(),
   updateCheck: () => { updates.check(); },
@@ -140,8 +142,9 @@ async function start() {
     emit: (event) => { tell(event); remote?.send(event); },
     open: (url) => shell.openExternal(url),
     shrink: shrinkPicture,
-    // Only for tests: stand-ins for GitHub and for the service that passes on notifications.
-    fetch: (url, options) => net.fetch(!app.isPackaged && process.env.HARNESS_GITHUB ? String(url).replace('https://api.github.com', process.env.HARNESS_GITHUB).replace('https://fcm.googleapis.com', process.env.HARNESS_GITHUB) : url, { ...options, credentials: 'omit' }),
+    watchBalances: true,
+    // Only for tests: stand-ins for GitHub, OpenRouter and the service that passes on notifications.
+    fetch: (url, options) => net.fetch(!app.isPackaged && process.env.HARNESS_GITHUB ? String(url).replace('https://api.github.com', process.env.HARNESS_GITHUB).replace('https://fcm.googleapis.com', process.env.HARNESS_GITHUB).replace('https://openrouter.ai', process.env.HARNESS_GITHUB) : url, { ...options, credentials: 'omit' }),
   });
   await harness.start();
   remote = new Remote({

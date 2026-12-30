@@ -38,9 +38,10 @@ export function phoneCalls(harness, updates = () => null) {
       const { rulesPhone, ...settings } = s.settings;
       // A server's address or command can hold something private, so a phone only gets its name and state.
       const mcp = s.mcp.map(({ id, name, on, status, tools }) => ({ id, name, on, status, tools: tools.filter((t) => t.on).length }));
-      return { remote: true, folders: folders(), settings, chats: s.chats, plugins: [], mcp, allowed: s.allowed, github: s.github, providers: s.providers.map(({ id, name, type, needsKey, hasKey }) => ({ id, name, type, needsKey, hasKey })) };
+      return { remote: true, folders: folders(), settings, chats: s.chats, plugins: [], mcp, allowed: s.allowed, balances: s.settings.balancePhone ? s.balances : {}, github: s.github, providers: s.providers.map(({ id, name, type, needsKey, hasKey }) => ({ id, name, type, needsKey, hasKey })) };
     },
-    set: ({ model, effort, mode, rules, maxSteps, showSteps, autoUpdate, ollamaContext }) => harness.set({ model, effort, mode: safe(mode), rules, maxSteps, showSteps, autoUpdate, ollamaContext }, true),
+    set: ({ model, effort, mode, rules, maxSteps, showSteps, autoUpdate, ollamaContext, lowBalance }) => harness.set({ model, effort, mode: safe(mode), rules, maxSteps, showSteps, autoUpdate, ollamaContext, lowBalance }, true),
+    checkBalance: (id, asked) => (harness.state().settings.balancePhone ? harness.checkBalance(id, asked) : {}),
     showModel: (provider, id, on) => harness.showModel(provider, id, on),
     askAgain: (tool) => harness.askAgain(tool),
     mcpOn: (id, on) => harness.mcp.setOn(id, on),
@@ -72,6 +73,7 @@ export function phoneCalls(harness, updates = () => null) {
       return harness.approve(id, yes);
     },
     undo: (chat, id) => harness.undo(chat, id),
+    undoJob: (chat, id, options) => harness.undoJob(chat, id, options),
   };
 }
 
@@ -307,6 +309,7 @@ export class Remote {
   }
 
   send(event) {
+    if (event.local) return;
     for (const s of this.#streams) s.res.write(`data: ${JSON.stringify(event)}\n\n`);
     const notice = this.#s.on && this.#s.devices.some((d) => d.notify) && noticeOf(event, this.chats);
     if (notice) for (const d of this.#s.devices) if (d.notify) this.#notify(d, notice).catch(() => {});

@@ -24,6 +24,8 @@ Electron and plain JavaScript modules. No build step, no framework, few dependen
 | `src/core/github.js`, `programs.js`, `node.js` | Git and GitHub, and own copies of missing programs |
 | `src/core/remote.js`, `src/ui/remote.js` | Phone access through a Cloudflare tunnel |
 | `src/core/push.js`, `src/ui/notify.js`, `src/ui/sw.js` | Notifications on phones |
+| `src/core/saves.js` | Save points, for undoing a whole job. Git stores them in the app's own folder |
+| `src/core/balances.js` | What is left with each service, and the low balance warning |
 | `src/core/releases.js` | The "Test and release on GitHub" switch: what models are told, and the workflow they set up |
 | `src/core/updates.js` | Updates |
 | `src/ui/` | The window. The phone shows the same page |
