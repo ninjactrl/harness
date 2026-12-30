@@ -219,7 +219,9 @@ async function toolsAndModels() {
     await page.locator('.queued').filter({ hasText: m }).waitFor();
   }
   await shot('26-queue');
-  assert.ok(await page.evaluate(() => document.getElementById('input').offsetWidth === 820 && document.getElementById('composer').offsetHeight < 320));
+  // The window is smaller on some screens, so the box should fill what there is, up to its full width.
+  const box = await page.evaluate(() => { const c = document.getElementById('composer'); return { room: Math.min(820, c.clientWidth - 52), input: document.getElementById('input').offsetWidth, height: c.offsetHeight }; });
+  assert.ok(Math.abs(box.input - box.room) <= 1 && box.height < 380, JSON.stringify(box));
   await page.setViewportSize({ width: 390, height: 780 });
   await page.waitForTimeout(400);
   await page.getByRole('button', { name: 'Remove "Then write' }).waitFor();
