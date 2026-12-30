@@ -8,6 +8,8 @@ let chatId = null;
 let chat = null;
 let live = null;
 const cards = new Map();
+/** The model name above the latest answer. */
+let shownWho = '';
 const drafts = new Map();
 let pics = [];
 
@@ -92,6 +94,10 @@ async function openChat(id) {
   pics = drafts.get(id)?.pics ?? [];
   drawPics();
   live = null;
+  steps = null;
+  now = null;
+  shownWho = '';
+  pending.clear();
   cards.clear();
   log.replaceChildren();
   $('title').textContent = chat.title;
@@ -129,7 +135,8 @@ function setRunning(on) {
   $('send').textContent = on ? 'Queue' : 'Send';
   $('send').title = on ? 'Goes in when the current answer is done' : '';
   drawQueue();
-  if (!on) { live?.node.classList.remove('working'); live = null; }
+  if (on && !now) { const follow = atBottom(); now = el('p', { className: 'now' }); drawNow(); log.append(now); if (follow) log.scrollTop = log.scrollHeight; }
+  if (!on) { now?.remove(); now = null; live = null; }
 }
 
 /** Messages that wait for the current answer. */
@@ -148,7 +155,57 @@ function drawQueue() {
 // ---- conversation
 
 const atBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 90;
-function put(node) { const follow = atBottom(); log.querySelector('.empty')?.remove(); log.append(node); if (follow) log.scrollTop = log.scrollHeight; return node; }
+function put(node) { const follow = atBottom(); log.querySelector('.empty')?.remove(); log.insertBefore(node, now); if (follow) log.scrollTop = log.scrollHeight; return node; }
+
+/** The line at the end of a running chat: what happens right now. */
+let now = null;
+/** Calls of the last answer that have no result yet. */
+const pending = new Map();
+const fileName = (p) => String(p ?? '').split(/[\\/]/).pop();
+const DOING = {
+  list_files: () => 'Looking through the files', read_file: (i) => `Reading ${fileName(i.path)}`, search_files: () => 'Searching the files',
+  write_file: (i) => `Writing ${fileName(i.path)}`, edit_file: (i) => `Editing ${fileName(i.path)}`, run_command: (i) => i.about?.trim() || 'Running a command',
+  read_attachment: (i) => `Reading ${fileName(i.file)}`, save_attachment: (i) => `Saving ${fileName(i.to)}`, read_web_page: () => 'Reading a web page',
+  find_mcp_servers: () => 'Looking for MCP servers', list_mcp_servers: () => 'Checking your MCP servers', github_sign_in: () => 'Signing in to GitHub',
+  add_mcp_server: (i) => `Adding ${i.name}`, remove_mcp_server: (i) => `Removing ${i.name}`,
+};
+function drawNow(text) {
+  if (!now) return;
+  const [next] = pending.values();
+  now.textContent = text ?? (log.querySelector('.ask') ? 'Waiting for your OK' : next ? String(DOING[next.name]?.(next.input ?? {}) ?? `Using ${toolLabel(next.name)}`).slice(0, 90) : live?.text ? 'Writing' : 'Thinking');
+}
+
+/** Steps between two pieces of text share one line that opens. */
+let steps = null;
+function step(node) {
+  if (!steps) {
+    const line = el('summary', { textContent: 'Steps' });
+    steps = { line, calls: [], node: el('details', { className: 'steps', open: state.settings.showSteps }, line) };
+    put(steps.node);
+  }
+  const follow = atBottom();
+  steps.node.append(node);
+  countSteps(steps);
+  if (follow) log.scrollTop = log.scrollHeight;
+  return steps;
+}
+function countSteps(s) {
+  const files = new Set();
+  let ran = 0, read = 0, pages = 0, other = 0, failed = 0, refused = 0;
+  for (const { name, input, result } of s.calls) {
+    if (!result) continue;
+    if (result.denied) refused++;
+    else if (result.error) failed++;
+    else if (['write_file', 'edit_file', 'save_attachment'].includes(name)) files.add(input.path ?? input.to);
+    else if (name === 'run_command') ran++;
+    else if (['read_file', 'read_attachment', 'list_files', 'search_files'].includes(name)) read++;
+    else if (name === 'read_web_page') pages++;
+    else other++;
+  }
+  const some = (n, before, one, many = `${one}s`) => n && `${before} ${n} ${n === 1 ? one : many}`;
+  const text = [some(files.size, 'changed', 'file'), some(ran, 'ran', 'command'), read && 'looked at files', some(pages, 'read', 'web page'), some(other, 'used', 'other tool'), failed && `${failed} failed`, refused && `${refused} not allowed`].filter(Boolean).join(', ');
+  s.line.textContent = text ? text[0].toUpperCase() + text.slice(1) : s.calls.length ? 'Working on it' : 'Reasoning';
+}
 
 /** A picture from this chat, loaded once it is needed. */
 function picture(i) {
@@ -163,16 +220,19 @@ function reasoning(text) {
 
 function addMessage(m) {
   if (m.role === 'user') {
+    steps = null;
+    shownWho = '';
     const box = put(el('div', { className: 'msg you' }, m.images && el('div', { className: 'pics' }, ...m.images.map(picture)), m.files && el('div', { className: 'pics' }, ...m.files.map(fileCard)), m.text && el('span', { textContent: m.text })));
     box.setAttribute('aria-label', 'You');
   }
   else if (m.role === 'assistant') {
-    if (m.text || m.thinking) {
-      put(el('div', { className: 'msg' },
-        el('p', { className: 'who', textContent: [m.model, m.servedBy && `answered by ${m.servedBy}`, m.stopped && 'stopped early'].filter(Boolean).join(', ') }),
-        m.thinking && reasoning(m.thinking), m.text && markdown(m.text)));
-    }
+    const who = [m.model, m.servedBy && `answered by ${m.servedBy}`, m.stopped && 'stopped early'].filter(Boolean).join(', ');
+    if (who !== shownWho) { steps = null; put(el('p', { className: 'who', textContent: who })); shownWho = who; }
+    if (m.thinking) step(reasoning(m.thinking));
+    if (m.text) { steps = null; put(el('div', { className: 'msg' }, markdown(m.text))); }
+    pending.clear();
     for (const c of m.calls ?? []) addCall(c);
+    drawNow();
   } else for (const r of m.results) showResult(r);
 }
 
@@ -190,8 +250,28 @@ const toolLabel = (name) => name.replace('__', ': ').replaceAll('_', ' ');
 function addCall(c) {
   const [verb, what] = LABEL[c.name]?.(c.input) ?? [toolLabel(c.name), JSON.stringify(c.input)];
   const card = el('div', { className: 'call' }, el('div', { className: 'call-head' }, el('span', { textContent: verb }), el('code', { textContent: String(what ?? '').slice(0, 400) }), el('em', { textContent: '' })));
-  cards.set(c.id, put(card));
+  cards.set(c.id, card);
+  pending.set(c.id, c);
+  const entry = { name: c.name, input: c.input ?? {} };
+  card.group = step(card);
+  card.group.calls.push(entry);
+  card.entry = entry;
+  countSteps(card.group);
   return card;
+}
+
+/** A question can't stay folded away: its card stands on its own until it is answered. */
+function lift(card) {
+  if (card.place) return;
+  card.place = document.createComment('');
+  card.replaceWith(card.place);
+  put(card);
+}
+function unlift(card) {
+  card?.querySelector('.ask')?.remove();
+  if (!card?.place) return;
+  card.place.replaceWith(card);
+  card.place = null;
 }
 
 function changes(d) {
@@ -203,7 +283,12 @@ function changes(d) {
 function showResult(r) {
   const card = cards.get(r.id);
   if (!card) return;
-  card.querySelector('.ask')?.remove();
+  const follow = atBottom();
+  unlift(card);
+  pending.delete(r.id);
+  card.entry.result = r;
+  countSteps(card.group);
+  drawNow();
   card.querySelectorAll('.out, .diff, .undo').forEach((n) => n.remove());
   card.classList.toggle('bad', Boolean(r.error));
   const status = card.querySelector('em');
@@ -216,6 +301,7 @@ function showResult(r) {
       card.querySelector('.call-head').append(b);
     }
   } else if (r.output) card.append(el('details', { className: 'out' }, el('summary', { textContent: 'Show result' }), el('pre', { textContent: r.output })));
+  if (follow) log.scrollTop = log.scrollHeight;
 }
 
 /** Asks before a model adds an MCP server: what runs, how well known it is, and boxes for its keys. */
@@ -228,7 +314,7 @@ function showInstall(e) {
   const form = el('form', { className: 'ask', onsubmit: attempt(async (ev) => {
     ev.preventDefault();
     await call('approve', e.id, true, false, Object.fromEntries(boxes.map((b) => [b.name, b.value])));
-    card.querySelector('em').textContent = web ? 'Connecting. If a sign-in page opens in your browser, finish it there.' : 'Installing. This can take a few minutes.';
+    drawNow(web ? 'Connecting. If a sign-in page opens in your browser, finish it there.' : 'Installing. This can take a few minutes.');
   }) },
     el('p', { textContent: `Add ${name} to this app? It can be used in all your chats, and removed under Settings, Tools.` }),
     el('pre', { textContent: [what, ...Object.entries(settings).map(([k, v]) => `${k}=${v}`)].join('\n') }),
@@ -238,6 +324,8 @@ function showInstall(e) {
     keys.length > 0 && !away && el('p', { className: 'status', textContent: 'Keys are locked with your Windows account. The model never sees them.' }),
     el('div', { className: 'row' }, !away && el('button', { className: 'primary', textContent: 'Allow' }), el('button', { type: 'button', className: 'quiet', textContent: 'Don\'t allow', onclick: attempt(() => call('approve', e.id, false)) })));
   card.append(form);
+  lift(card);
+  drawNow();
   card.scrollIntoView({ block: 'nearest' });
 }
 
@@ -254,14 +342,16 @@ function showAsk(e) {
     input && el('pre', { textContent: input }),
     el('p', { textContent: e.change ? 'Make this change?' : command ? 'Run this command? Commands can reach beyond the project folder.' : e.server ? `Let ${e.server} do this?` : e.call.name === 'save_attachment' ? 'Put this in your project folder?' : e.call.name === 'read_web_page' ? 'Open this web page?' : e.call.name === 'github_sign_in' ? 'Sign in to GitHub? The browser opens on your computer, and models can then use your repositories in chats with a folder.' : e.call.name === 'remove_mcp_server' ? 'Remove this server and its saved keys from the app?' : e.kind === 'command' ? 'Run this plugin tool?' : 'Allow this?' }),
     el('div', { className: 'row' }, el('button', { className: 'primary', textContent: 'Allow', onclick: answer(true) }), e.always && !state.remote && el('button', { className: 'quiet', textContent: 'Always allow', title: 'Stop asking for this tool, in every chat', onclick: answer(true, true) }), el('button', { className: 'quiet', textContent: 'Don\'t allow', onclick: answer(false) }))));
+  lift(card);
+  drawNow();
   card.scrollIntoView({ block: 'nearest' });
 }
 
 function liveNode() {
   if (!live) {
     const body = el('div', { className: 'body' });
-    live = { text: '', thinking: '', body, status: el('p', { className: 'who', textContent: 'Working' }), queued: false };
-    live.node = put(el('div', { className: 'msg working' }, live.status, body));
+    live = { text: '', thinking: '', body, queued: false };
+    live.node = put(el('div', { className: 'msg' }, body));
   }
   return live;
 }
@@ -273,8 +363,9 @@ function paint() {
     l.queued = false;
     const follow = atBottom();
     const open = l.body.querySelector('details')?.open;
-    l.body.replaceChildren(...[l.thinking && reasoning(l.thinking), l.text && markdown(l.text)].filter(Boolean));
+    l.body.replaceChildren(...[state.settings.showSteps && l.thinking && reasoning(l.thinking), l.text && markdown(l.text)].filter(Boolean));
     if (open && l.body.querySelector('details')) l.body.querySelector('details').open = true;
+    drawNow();
     if (follow) log.scrollTop = log.scrollHeight;
   });
 }
@@ -294,16 +385,16 @@ window.harness.onEvent((e) => {
   if (e.chat !== chatId) return;
   if (e.type === 'queue') { chat.queue = e.queue; drawQueue(); }
   else if (e.type === 'usage') { chat.usage = e.usage; showUsage(); }
-  else if (e.type === 'thinking') { if ($('stop').hidden) setRunning(true); liveNode(); }
+  else if (e.type === 'thinking') { if ($('stop').hidden) setRunning(true); pending.clear(); drawNow(); }
   else if (e.type === 'text') { liveNode().text += e.text; paint(); }
   else if (e.type === 'reasoning') { liveNode().thinking += e.text; paint(); }
   else if (e.type === 'message') {
     if (e.message.role === 'assistant') { live?.node.remove(); live = null; }
     addMessage(e.message);
   } else if (e.type === 'ask') showAsk(e);
-  else if (e.type === 'answered') { const c = cards.get(e.call); c?.querySelector('.ask')?.remove(); if (e.yes && c) c.querySelector('em').textContent = 'Running'; }
+  else if (e.type === 'answered') { const c = cards.get(e.call); unlift(c); if (e.yes && c) c.querySelector('em').textContent = 'Running'; drawNow(); }
   else if (e.type === 'result') showResult(e.result);
-  else if (e.type === 'note' || e.type === 'error') { if (e.type === 'error') { live?.node.remove(); live = null; } put(el('p', { className: e.type, textContent: e.text })); }
+  else if (e.type === 'note' || e.type === 'error') { if (e.type === 'error') { live?.node.remove(); live = null; } steps = null; put(el('p', { className: e.type, textContent: e.text })); }
   else if (e.type === 'done') { live?.node.remove(); setRunning(false); call('chat', chatId).then((c) => { chat = c; $('title').textContent = c.title; showUsage(); }); }
 });
 
@@ -634,6 +725,11 @@ function toolsPage(redo) {
   const name = el('input', { placeholder: 'Name (optional)', ariaLabel: 'Server name' });
   const limit = el('select', { ariaLabel: 'Pause long jobs' }, ...[0, 100, 250, 500].map((n) => el('option', { value: n, textContent: n ? `Pause after ${n} steps` : 'No step limit', selected: n === state.settings.maxSteps })));
   limit.onchange = attempt(() => call('set', { maxSteps: Number(limit.value) }));
+  const shown = el('input', { type: 'checkbox', checked: state.settings.showSteps, onchange: attempt(async () => {
+    await call('set', { showSteps: shown.checked });
+    state.settings.showSteps = shown.checked;
+    document.querySelectorAll('.steps').forEach((d) => { d.open = shown.checked; });
+  }) });
   const fill = (label, command) => el('button', { type: 'button', className: 'quiet', textContent: label, onclick: () => { text.value = command; text.focus(); } });
   return [
     el('section', {}, el('h3', { textContent: 'MCP servers' }),
@@ -645,6 +741,7 @@ function toolsPage(redo) {
         el('div', { className: 'row' }, el('small', { textContent: 'Try one:' }), fill('Web browser', 'npx -y @playwright/mcp@latest'), fill('Coding docs', 'npx -y @upstash/context7-mcp')),
         el('p', { className: 'warn', textContent: 'A server that starts with a command runs as a program with full access to this computer. Only add ones you trust. If it needs Node.js and you don\'t have it, the app gets its own copy.' }))),
     el('section', {}, el('h3', { textContent: 'Built in' }), el('p', { textContent: 'In a chat with a folder: list, read, search, write and edit files, and run commands. In every chat: read web pages and set up MCP servers. The app asks first, depending on the permission you pick below the message box.' })),
+    el('section', {}, el('h3', { textContent: 'Steps' }), el('p', { textContent: 'Chats show what the model says and fold its steps into one line, which you can open.' }), el('label', { className: 'choice' }, shown, 'Always show every step')),
     el('section', {}, el('h3', { textContent: 'Long jobs' }), el('p', { textContent: 'A job runs until it is done, and pauses if the model keeps repeating the same step. A limit also keeps down what a paid model can cost.' }), limit),
     state.allowed.length > 0 && el('section', {}, el('h3', { textContent: 'Always allowed' }), el('p', { textContent: 'These run without asking.' }),
       ...state.allowed.map((t) => el('div', { className: 'row device' }, el('span', { textContent: toolLabel(t) }), el('button', { type: 'button', className: 'quiet', textContent: 'Ask again', onclick: redo(() => call('askAgain', t)) })))),

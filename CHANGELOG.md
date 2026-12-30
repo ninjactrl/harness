@@ -1,5 +1,12 @@
 # What's new
 
+## 0.8.1
+
+- Chats are much calmer. You see what the model says and one line for what it is doing now. Its steps fold into a line such as "Changed 3 files, ran 4 commands", which you can open.
+- Questions that need your OK always show in full.
+- Models write short updates while they work, and a short summary at the end.
+- To see every step as before, turn on **Always show every step** under Settings, Tools.
+
 ## 0.8.0
 
 - Attach any file, not only pictures. The app opens zips, and reads PDF, Word, Excel and PowerPoint files for the model.

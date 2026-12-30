@@ -31,7 +31,7 @@ const replies = [
   { text: 'Working on the long job.', hold: true },
   { text: 'Made it blue.' },
   { text: 'Wrote the summary.' },
-  { calls: [['run_command', { command: 'echo from-phone' }]] },
+  { calls: [['run_command', { command: 'echo from-phone', about: 'Saying hello' }]] },
   { text: 'Ran it from your phone.' },
   { text: 'Working on it.', hold: true },
   { text: 'Changed course.' },
@@ -161,6 +161,7 @@ async function phone() {
     await p.getByRole('button', { name: 'Send', exact: true }).click();
     await p.getByText('Working on it.').waitFor();
     assert.equal(await p.getByRole('button', { name: 'Queue', exact: true }).isVisible(), false);
+    await p.locator('.now').waitFor();
     await tidy(p, '18-phone-working', 125);
     await p.getByLabel('Message').fill('Actually, use a much darker blue for the header, and keep the footer the way it was before');
     await tidy(p, '19-phone-typing', 210);
@@ -324,6 +325,11 @@ try {
   await page.getByRole('button', { name: 'Send', exact: true }).waitFor();
   assert.match(await fs.readFile(path.join(folder, 'index.html'), 'utf8'), /Welcome to/);
   assert.equal(await page.locator('#log img').count(), 0);
+  // The steps are folded into one line each, and open when asked.
+  assert.equal(await page.getByRole('button', { name: 'Undo' }).count(), 0);
+  assert.equal(await page.locator('#log .call:visible, .now').count(), 0);
+  await shot('36-folded');
+  await page.getByText('Changed 1 file, ran 1 command, looked at files').click();
   assert.equal(await page.getByRole('button', { name: 'Undo' }).count(), 1);
   await shot('5-done');
 
@@ -332,6 +338,7 @@ try {
   page = await app.firstWindow();
   watch();
   await page.getByRole('heading', { name: 'Fixed' }).waitFor();
+  await page.getByText('Changed 1 file').click();
   await page.getByRole('button', { name: 'Undo' }).click();
   await page.getByText('Undone').waitFor();
   assert.match(await fs.readFile(path.join(folder, 'index.html'), 'utf8'), /Welcom to/);

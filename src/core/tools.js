@@ -169,7 +169,7 @@ export const TOOLS = [
   {
     name: 'run_command', kind: 'command',
     description: `Run a ${process.platform === 'win32' ? 'Windows PowerShell' : 'shell'} command in the project folder and return what it prints. It cannot answer questions, so pass flags that avoid prompts.`,
-    input_schema: schema({ command: str('The command.'), seconds: { type: 'integer', description: 'Time limit, up to 900. The default is 120.' } }, ['command']),
+    input_schema: schema({ command: str('The command.'), about: str('What it does, in two to six plain words the person sees while it runs, such as "Installing the packages" or "Checking the app".'), seconds: { type: 'integer', description: 'Time limit, up to 900. The default is 120.' } }, ['command']),
     run: async ({ command, seconds = 120 }, { folder, signal, prepare }) => runCommand(command, { ...await prepare?.(command), folder, signal, seconds: Math.min(Math.max(seconds, 1), 900) }),
   },
 ];

@@ -32,14 +32,15 @@ header p{margin:0;color:var(--soft);font-size:13px;overflow-wrap:anywhere}#usage
 .msg h3,.msg h4,.msg h5,.msg h6{margin:18px 0 6px;font-size:16px}
 .msg ul,.msg ol{padding-left:24px;margin:0 0 10px}.deep{margin-left:20px}
 blockquote{margin:0 0 10px;padding:2px 14px;border-left:3px solid var(--line);color:var(--soft)}
-.working .who::after{content:"";display:inline-block;width:8px;height:8px;margin-left:8px;border-radius:50%;background:var(--green);animation:pulse 1.2s infinite}
-@keyframes pulse{50%{opacity:.2}}@media(prefers-reduced-motion:reduce){.working .who::after{animation:none}}
+.now{color:var(--soft);font-size:14px;overflow-wrap:anywhere}.now::before{content:"";display:inline-block;width:8px;height:8px;margin-right:9px;border-radius:50%;background:var(--green);animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.2}}@media(prefers-reduced-motion:reduce){.now::before{animation:none}}
 code,pre{font-family:"Cascadia Mono",Consolas,ui-monospace,monospace;font-size:13px}
 .msg :not(pre)>code{background:var(--panel);padding:1px 5px;border-radius:4px}
 .code{position:relative;margin:0 0 12px}.code pre,.out pre,.ask pre,.diff pre{margin:0;padding:12px;background:var(--panel);border-radius:8px;overflow:auto;max-height:420px}
 .copy{position:absolute;right:6px;top:6px;padding:2px 9px;font-size:12px;background:var(--bg);border-color:var(--line)}
 .scroll{overflow:auto;margin-bottom:12px}table{border-collapse:collapse}th,td{border:1px solid var(--line);padding:5px 10px;text-align:left}
 .reasoning,.out{font-size:14px;color:var(--soft);margin-bottom:8px}.reasoning div{white-space:pre-wrap;padding:6px 0 0 14px}summary{cursor:pointer}
+#log>.who{margin-bottom:4px}.steps>summary{color:var(--soft);font-size:14px;padding:2px 0}.steps>*+*{margin-top:8px}.steps .reasoning{margin-bottom:0}
 .call{border:1px solid var(--line);border-radius:10px;padding:9px 13px}.call.bad em{color:var(--bad)}
 .call-head{display:flex;gap:9px;align-items:center}.call-head span{white-space:nowrap}.call-head code{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .call-head em{font-style:normal;color:var(--soft);font-size:13px;white-space:nowrap}.undo{padding:2px 10px;font-size:13px}
