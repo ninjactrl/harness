@@ -1,0 +1,13 @@
+# For NinjaCtrl Harness 1.2.0, the only version for Linux. Every release carries this file unchanged, so those copies find their own version instead of an error.
+version: 1.2.0
+files:
+  - url: NinjaCtrl-Harness.AppImage
+    sha512: O6elJT/jMyyK289n7eMN/kPgom86UoTjiG7c9caOhRomUPnxt+OYIxlKA+cp+XU35U+QyWASqFmB1e/ZZeYcBA==
+    size: 122306129
+    blockMapSize: 128085
+  - url: NinjaCtrl-Harness.deb
+    sha512: KsmSptHt66Sj1QeXACjrCmQkfrBxxm3SW0Hl19DpThCueCVUSmXDHE9YE5hRaljfcVgrdLOA6+iwnMaQ5wz/tw==
+    size: 104358308
+path: NinjaCtrl-Harness.AppImage
+sha512: O6elJT/jMyyK289n7eMN/kPgom86UoTjiG7c9caOhRomUPnxt+OYIxlKA+cp+XU35U+QyWASqFmB1e/ZZeYcBA==
+releaseDate: '2026-12-30T22:39:09.047Z'

@@ -1,6 +1,6 @@
 # NinjaCtrl Harness
 
-An app for Windows and Linux for putting AI models to work on your own files. Use Claude, Ollama, Ollama Cloud, NanoGPT, OpenAI, OpenRouter, DeepSeek, LM Studio or any service with an OpenAI-compatible address, and switch between them in the middle of a chat.
+An app for Windows for putting AI models to work on your own files. Use Claude, Ollama, Ollama Cloud, NanoGPT, OpenAI, OpenRouter, DeepSeek, LM Studio or any service with an OpenAI-compatible address, and switch between them in the middle of a chat.
 
 ## What it does
 
@@ -8,25 +8,13 @@ An app for Windows and Linux for putting AI models to work on your own files. Us
 - Opens a folder and lets the model read, search and edit its files and run commands.
 - Shows each change before it happens and asks first. You choose how much it may do alone.
 - Undoes any file change with one click.
-- Keeps chats on your computer. Keys are locked with your Windows account, or with your keyring on Linux.
+- Keeps chats on your computer. Keys are locked with your Windows account.
 
 ## Install it
 
-Download it from [Releases](https://github.com/ninjactrl/harness/releases/latest):
+Download `NinjaCtrl-Harness-Setup.exe` from [Releases](https://github.com/ninjactrl/harness/releases/latest) and open it.
 
-| Computer | File |
-| --- | --- |
-| Windows | `NinjaCtrl-Harness-Setup.exe` |
-| Ubuntu, Debian, Linux Mint | `NinjaCtrl-Harness.deb`. Open it with your software app, or run `sudo apt install ./NinjaCtrl-Harness.deb` in the folder it is in. |
-| Other Linux systems | `NinjaCtrl-Harness.AppImage`. Allow it to run as a program in its properties, or with `chmod +x`, then open it. |
-
-On Linux:
-
-- It needs an Intel or AMD processor (64-bit).
-- Keys need a keyring, such as GNOME Keyring or KWallet. Most desktops have one. Without it, the app doesn't save keys.
-- Undoing a whole job and working with GitHub need Git, from your system's software app. The app gets the other programs itself.
-- The `.deb` asks for your computer's password to update, so that can't be done from a phone. The AppImage can.
-- Some desktops don't show the small icon while phone access is on. Open the app again to get its window back.
+Version 1.2.0 was the only one for Linux. New versions are for Windows only.
 
 ## Connect a service
 
@@ -96,7 +84,7 @@ You can also add one yourself. Under **Settings**, **Tools**, paste any of these
 { "mcpServers": { "example": { "command": "npx", "args": ["-y", "some-server"], "env": { "API_KEY": "your key" } } } }
 ```
 
-The app asks before each use. **Always allow** stops the question for that one tool, and **Settings**, **Tools** takes it back. Keys and sign-ins are locked with your Windows account, or with your keyring on Linux. A server that starts with a command is a program with full access to your computer, so only add ones you trust.
+The app asks before each use. **Always allow** stops the question for that one tool, and **Settings**, **Tools** takes it back. Keys and sign-ins are locked with your Windows account. A server that starts with a command is a program with full access to your computer, so only add ones you trust.
 
 ## Use it from your phone
 
@@ -119,7 +107,7 @@ Under **Settings**, **GitHub**, press **Sign in with GitHub** and approve it in 
 
 In a chat with a folder, a model can then push, open pull requests, make releases, and start and follow GitHub Actions. These are commands, so the app asks first unless you chose full access. **New chat in a repository** lists the repositories of all your accounts. Pick one and it opens in a new chat, downloaded the first time into the `Harness` folder in your user folder, which you can change. Chats run side by side, so you can work on several at once. This works from your phone too.
 
-Signing in uses [Git Credential Manager](https://github.com/git-ecosystem/git-credential-manager), which comes with Git for Windows and keeps the sign-in in Windows Credential Manager. On Linux, the app gets its own copy when you sign in, and the sign-in is kept in your keyring. Signing out here also signs out other programs that use Git. Only commands that use GitHub's `gh` are given the key, and it is removed from what the model sees. A model with full access can still do anything your account can, so choose that with care.
+Signing in uses [Git Credential Manager](https://github.com/git-ecosystem/git-credential-manager), which comes with Git for Windows and keeps the sign-in in Windows Credential Manager. Signing out here also signs out other programs that use Git. Only commands that use GitHub's `gh` are given the key, and it is removed from what the model sees. A model with full access can still do anything your account can, so choose that with care.
 
 If Git, `gh` or Node.js is missing, the app downloads its own copy when a command needs it and checks it against a known fingerprint. The copies work only inside the app.
 
@@ -205,12 +193,12 @@ npm install
 npm start        # open the app
 npm test         # test the engine
 npm run dist     # build the Windows installer, on Windows
-npm run dist:linux   # build the Linux packages, on Linux
+npm run dist:linux   # build the Linux packages, on Linux (no longer tested or released)
 ```
 
 `src/core` is the engine, `src/core/providers` has one file per kind of service, `src/core/github.js` handles Git and GitHub, `src/core/mcp.js` connects MCP servers, `src/core/setup.js` lets a model add them, `src/core/remote.js` is phone access, `src/core/push.js` sends notifications to phones, `src/core/updates.js` fetches new versions, `src/core/linux.js` holds what only Linux needs, and `src/ui` is the window.
 
-To release, change `version` in `package.json`, describe it in `CHANGELOG.md` and push to `main`. GitHub tests the app on Windows and Linux and publishes it under **Releases**.
+To release, change `version` in `package.json`, describe it in `CHANGELOG.md` and push to `main`. GitHub tests the app on Windows and publishes it under **Releases**.
 
 ## Known limits
 

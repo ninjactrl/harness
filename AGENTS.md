@@ -1,6 +1,6 @@
 # Guide for AI models working on this app
 
-NinjaCtrl Harness is an app for Windows and Linux for working with many AI models on your own files. The person you work for uses it every day, and may be running you inside it right now. Read `README.md` for what it does and `CHANGELOG.md` for how it got here.
+NinjaCtrl Harness is an app for Windows for working with many AI models on your own files. The code for Linux is still here, but GitHub no longer tests or releases it. The person you work for uses it every day, and may be running you inside it right now. Read `README.md` for what it does and `CHANGELOG.md` for how it got here.
 
 ## Don't cut off your own job
 
@@ -63,13 +63,24 @@ node test/window.mjs     # works through the real app with a stand-in for the AI
 
 `test/window.mjs` opens its own window with its own data. It clears the clipboard, so say that before you run it. Open the screenshots it leaves in `dist\shots` with `view_picture` and look at every screen you changed, in light, dark and phone size. The person doesn't test for you: they try finished releases, so find the faults first. Add a test for what you change. Never skip or weaken a test to make it pass.
 
-To try something on Linux without releasing it, push it to another branch: GitHub then runs the same tests on Windows and Linux and publishes nothing.
+### Let GitHub run the full tests
+
+Do this for every change, before it goes to `main`:
+
+1. Commit it on a new branch and push that. GitHub runs all the tests on Windows and publishes nothing.
+2. Get the run's number with `gh run list --commit <full commit id> --json databaseId,status`. Follow it with `gh run watch <number> --exit-status` and a time limit of 900 seconds, and run that again if the time is up.
+3. If it fails, read `gh run view <number> --log-failed`, fix the cause and push to the branch again.
+4. Merge it into `main` only when everything passes.
+
+The person's computer may have no Git of its own, and then tests that need Git fail there with `git ENOENT`. GitHub's run is the one that counts.
 
 ## Release a version
 
 1. Raise `version` in `package.json` and in both places at the top of `package-lock.json`. Use the last number for fixes and the middle one for new features.
 2. Add a `## x.y.z` section at the top of `CHANGELOG.md`, in words for the people who use the app. It becomes the release page. Update `README.md`.
 3. Read the whole change with `git diff --cached` and check that nothing private is in it.
-4. Commit and push to `main`. Never force-push.
-5. GitHub tests the app on Windows and Linux and publishes it only if everything passes. That takes a while: get the run's number with `gh run list --commit <full commit id> --json databaseId,status`, follow it with `gh run watch <number> --exit-status` and a time limit of 900 seconds, and run that again if the time is up. If it fails, read `gh run view <number> --log-failed`, fix the cause and push again.
+4. Commit it on a branch and let GitHub run the full tests, as above. When everything passes, merge it into `main` and push. Never force-push.
+5. GitHub tests `main` again and publishes the new version only if everything passes. Follow that run the same way.
 6. Check that `gh release view` shows the new version before you say it is out.
+
+Every release also carries `build/latest-linux.yml`, unchanged. Version 1.2.0 on Linux looks for it, finds its own version there and stops. Without it, those copies show an error.
