@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { Updates } from '../src/core/updates.js';
 
 const require = createRequire(import.meta.url);
@@ -73,6 +74,27 @@ test('1.2.0 on Linux finds nothing new in a release for Windows only, and no err
   }
   const flow = await fs.readFile(new URL('../.github/workflows/windows.yml', import.meta.url), 'utf8');
   assert.match(flow, /gh release create "\$v" app\/\* build\/latest-linux\.yml /);
+});
+
+test('a release carries the file for 1.2.0 on Linux, and fails without it', async (t) => {
+  const flow = (await fs.readFile(new URL('../.github/workflows/windows.yml', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
+  const script = flow.split('      - run: |\n').at(-1).replace(/^ {10}/gm, '');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'harness-release-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  for (const d of ['app', 'build', 'test']) await fs.mkdir(path.join(dir, d));
+  for (const f of ['app/latest.yml', 'app/Setup.exe', 'app/Setup.exe.blockmap']) await fs.writeFile(path.join(dir, f), '');
+  for (const f of ['package.json', 'CHANGELOG.md', 'test/notes.mjs']) await fs.writeFile(path.join(dir, f), f === 'package.json' ? '{"version":"9.0.0"}' : f === 'CHANGELOG.md' ? '# New\n\n## 9.0.0\n\n- x\n' : await fs.readFile(new URL('notes.mjs', import.meta.url)));
+  // Stands in for gh: no version is out yet, and what would be released is written down.
+  await fs.writeFile(path.join(dir, 'gh'), '#!/bin/sh\nif [ "$2" = view ]; then exit 1; fi\necho "$@" > made\n', { mode: 0o755 });
+  await fs.writeFile(path.join(dir, 'step.sh'), script);
+  // On Windows, the shell that comes with Git.
+  const shell = process.platform === 'win32' ? path.resolve(execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim(), '../../../usr/bin/sh.exe') : 'bash';
+  const run = () => execFileSync(shell, ['-e', 'step.sh'], { cwd: dir, stdio: 'pipe', env: { ...process.env, PATH: [dir, path.dirname(shell), process.env.PATH].join(path.delimiter), GITHUB_SHA: 'abc' } });
+  assert.throws(run, (err) => /latest-linux\.yml/.test(err.stderr));
+  await assert.rejects(fs.stat(path.join(dir, 'made')), 'nothing was released');
+  await fs.copyFile(new URL('../build/latest-linux.yml', import.meta.url), path.join(dir, 'build', 'latest-linux.yml'));
+  run();
+  assert.match(await fs.readFile(path.join(dir, 'made'), 'utf8'), /release create v9\.0\.0 .*build\/latest-linux\.yml/);
 });
 
 test('no internet is only mentioned when the person asked', async (t) => {

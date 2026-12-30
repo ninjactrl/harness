@@ -7,6 +7,7 @@
   "homepage": "https://github.com/ninjactrl/harness",
   "desktopName": "ninjactrl-harness.desktop",
   "private": true,
+  "license": "GPL-3.0-only",
   "type": "module",
   "main": "src/main.js",
   "scripts": {
@@ -17,6 +18,7 @@
   },
   "build": {
     "appId": "com.ninjactrl.harness",
+    "copyright": "Copyright © 2026 NinjaCtrl. Licensed under GPLv3.",
     "publish": {
       "provider": "github",
       "owner": "ninjactrl",
@@ -25,6 +27,7 @@
     "files": [
       "src/**/*",
       "package.json",
+      "LICENSE",
       "!**/*.map",
       "!**/*.d.{ts,cts,mts}"
     ],

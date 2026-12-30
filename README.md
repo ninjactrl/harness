@@ -203,3 +203,7 @@ To release, change `version` in `package.json`, describe it in `CHANGELOG.md` an
 ## Known limits
 
 - The app isn't signed, so Windows shows a warning the first time it opens.
+
+## License
+
+Copyright © 2026 NinjaCtrl. Licensed under GPLv3. The full text is in [LICENSE](LICENSE).

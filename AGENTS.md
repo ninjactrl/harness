@@ -77,10 +77,10 @@ The person's computer may have no Git of its own, and then tests that need Git f
 ## Release a version
 
 1. Raise `version` in `package.json` and in both places at the top of `package-lock.json`. Use the last number for fixes and the middle one for new features.
-2. Add a `## x.y.z` section at the top of `CHANGELOG.md`, in words for the people who use the app. It becomes the release page. Update `README.md`.
+2. Add a `## x.y.z` section at the top of `CHANGELOG.md`, or give the `## Unreleased` section that number, in words for the people who use the app. It becomes the release page. Update `README.md`.
 3. Read the whole change with `git diff --cached` and check that nothing private is in it.
 4. Commit it on a branch and let GitHub run the full tests, as above. When everything passes, merge it into `main` and push. Never force-push.
 5. GitHub tests `main` again and publishes the new version only if everything passes. Follow that run the same way.
 6. Check that `gh release view` shows the new version before you say it is out.
 
-Every release also carries `build/latest-linux.yml`, unchanged. Version 1.2.0 on Linux looks for it, finds its own version there and stops. Without it, those copies show an error.
+Every release also carries `build/latest-linux.yml`, unchanged. Version 1.2.0 on Linux looks for it, finds its own version there and stops. Without it, those copies show an error. **Don't remove or change this file, or take it out of the release step.**

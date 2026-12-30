@@ -1,5 +1,10 @@
 # What's new
 
+## Unreleased
+
+- On Windows, saving a chat could fail when two things were saved at the same moment, for example when you queued a message while a model was working. It no longer does.
+- NinjaCtrl Harness now has a license, GPLv3.
+
 ## 1.2.0
 
 - NinjaCtrl Harness now runs on Linux, on computers with an Intel or AMD processor. It does what the Windows app does, phone access, undo and updates included.
