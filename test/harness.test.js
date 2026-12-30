@@ -477,6 +477,19 @@ test('only the newest pictures go along, but Claude keeps getting the same first
   }
 });
 
+test('the end of a job says how it ended', async (t) => {
+  const { h, id, events } = await setup(t, [{ text: 'ok' }, { error: 'broken' }, { hang: ' ' }]);
+  const ended = () => events.filter((e) => e.type === 'done').at(-1);
+  await h.send(id, 'one', NANO);
+  assert.deepEqual([ended().ended, ended().more], ['done', false]);
+  await h.send(id, 'two', NANO);
+  assert.equal(ended().ended, 'error');
+  const third = h.send(id, 'three', NANO);
+  setTimeout(() => h.stop(id), 200);
+  await third;
+  assert.equal(ended().ended, 'stopped');
+});
+
 test('rules from Settings reach every model in every chat, old ones too, until they are cleared', async (t) => {
   const { h, id, seen, events, dataDir, options } = await setup(t, Array.from({ length: 6 }, () => ({ text: 'ok' })));
   const RULE = 'Always answer in Dutch.';

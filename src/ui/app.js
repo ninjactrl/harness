@@ -1,5 +1,6 @@
 import './remote.js';
 import { el, markdown } from './markdown.js';
+import { drawNotifications, keepNotifications } from './notify.js';
 
 const $ = (id) => document.getElementById(id);
 const log = $('log');
@@ -22,6 +23,9 @@ async function call(name, ...args) {
 let toastTimer;
 function toast(text) {
   $('toast').textContent = text;
+  // Shown again each time, so it also lies on top of an open page of Settings.
+  $('toast').hidePopover();
+  $('toast').showPopover();
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { $('toast').textContent = ''; }, 7000);
 }
@@ -41,6 +45,7 @@ async function refresh() {
       el('small', { textContent: [c.folder ? folderName(c.folder) : 'No files', c.running && 'working'].filter(Boolean).join(', ') })),
     el('button', { className: 'remove', title: 'Delete chat', ariaLabel: `Delete ${c.title}`, textContent: '×', onclick: attempt(() => removeChat(c)) }))));
   $('new-repo').hidden = !state.github;
+  $('rules-note').hidden = !state.settings.rulesPhone || state.settings.rulesPhone.seen;
   $('mode').value = state.settings.mode;
   $('effort').value = state.settings.effort;
   showModel();
@@ -399,8 +404,9 @@ function paint() {
 window.harness.onEvent((e) => {
   if (e.type === 'phone') { if (e.error) toast(e.error); if ($('settings').open) drawPhone(); return; }
   if (e.type === 'releases') { if (chat && chat.releases?.repo?.toLowerCase() === e.repo.toLowerCase()) { chat.releases = { repo: chat.releases.repo, on: e.on }; drawReleases(); } return; }
+  if (e.type === 'settings') { attempt(async () => { if (!state.remote && $('settings').open && tab === 'rules' && typedRules === null) await openSettings('rules'); else await refresh(); })(); return; }
   if (e.type === 'update') { attempt(drawUpdates)(); return; }
-  if (e.type === 'github') { attempt(refresh)(); if ($('settings').open) attempt(drawGitHub)(); return; }
+  if (e.type === 'github') { attempt(refresh)(); if ($('settings').open && !state.remote) attempt(drawGitHub)(); return; }
   if (e.type === 'mcp') { if (e.error) toast(e.error); if ($('settings').open) attempt(drawServers)(); return; }
   // The phone was asleep or out of reach, so show what happened meanwhile.
   if (e.type === 'back') { attempt(async () => {
@@ -677,12 +683,14 @@ async function drawPhone() {
       if (left) toast(left);
     }));
     parts.push(buttons);
-    for (const d of p.devices) parts.push(el('div', { className: 'row device' }, el('span', { textContent: `${d.name}, added ${when(d.added)}, last used ${when(d.seen)}` }), button('Remove', () => call('phoneRemove', d.id))));
+    if (p.devices.length) parts.push(el('p', { textContent: 'To hear it when a job is done or needs your OK, open Settings, Notifications on the phone and turn them on there.' }));
+    for (const d of p.devices) parts.push(el('div', { className: 'row device' }, el('span', { textContent: `${d.name}, added ${when(d.added)}, last used ${when(d.seen)}` }), button('Remove', () => call('phoneRemove', d.id))),
+      d.ready && el('label', { className: 'choice' }, el('input', { type: 'checkbox', checked: d.notify, onchange: attempt((e) => call('phoneNotify', d.id, e.target.checked)) }), `Send notifications to this ${d.name}`));
     const choice = (key, text) => el('label', { className: 'choice' }, el('input', { type: 'checkbox', checked: p[key], onchange: attempt((e) => call('phoneOptions', { [key]: e.target.checked })) }), text);
     parts.push(choice('autostart', 'Start with Windows, so it is always there'), choice('awake', 'Keep this computer awake while phone access is on'),
       say('Closing the window leaves the app running by the clock. Your phone can\'t reach a computer that is asleep, off or signed out, and closing a laptop\'s lid usually puts it to sleep.'));
   }
-  box.replaceChildren(...parts);
+  box.replaceChildren(...parts.filter(Boolean));
 }
 
 // ---- choosing which models are listed
@@ -735,6 +743,12 @@ async function drawServers() {
   state = await call('state');
   const open = new Set([...box.querySelectorAll('details[open]')].map((d) => d.dataset.id));
   const button = (textContent, name, onclick) => el('button', { type: 'button', className: 'quiet', textContent, ariaLabel: `${textContent}: ${name}`, onclick: attempt(onclick) });
+  if (state.remote) {
+    const says = { on: (s) => `Connected, ${s.tools} ${s.tools === 1 ? 'tool' : 'tools'} on`, error: () => 'Not working. See Settings, Tools on your computer.', signin: () => 'Needs you to sign in at your computer' };
+    box.replaceChildren(...state.mcp.map((s) => el('div', { className: 'server' }, el('div', { className: 'server-head' }, el('b', { textContent: s.name }), el('span', { className: `dot ${s.status}`, textContent: says[s.status]?.(s) ?? STATUS[s.status] })),
+      el('div', { className: 'row' }, button(s.on ? 'Turn off' : 'Turn on', s.name, async () => { await call('mcpOn', s.id, !s.on); await drawServers(); })))));
+    return;
+  }
   box.replaceChildren(...state.mcp.map((s) => {
     const row = el('div', { className: 'row' });
     if (s.status === 'signin') row.append(el('button', { type: 'button', className: 'primary', textContent: 'Sign in', onclick: attempt(async () => { await call('mcpSignIn', s.id); toast('Your browser should have opened. Sign in there, then come back.'); }) }));
@@ -758,6 +772,13 @@ function toolsPage(redo) {
     document.querySelectorAll('.steps').forEach((d) => { d.open = shown.checked; });
   }) });
   const fill = (label, command) => el('button', { type: 'button', className: 'quiet', textContent: label, onclick: () => { text.value = command; text.focus(); } });
+  const general = [
+    el('section', {}, el('h3', { textContent: 'Steps' }), el('p', { textContent: 'Chats show what the model says and fold its steps into one line, which you can open.' }), el('label', { className: 'choice' }, shown, 'Always show every step')),
+    el('section', {}, el('h3', { textContent: 'Long jobs' }), el('p', { textContent: 'A job runs until it is done, and pauses if the model keeps repeating the same step. A limit also keeps down what a paid model can cost.' }), limit),
+    state.allowed.length > 0 && el('section', {}, el('h3', { textContent: 'Always allowed' }), el('p', { textContent: 'These run without asking.' }),
+      ...state.allowed.map((t) => el('div', { className: 'row device' }, el('span', { textContent: toolLabel(t) }), el('button', { type: 'button', className: 'quiet', textContent: 'Ask again', onclick: redo(() => call('askAgain', t)) })))),
+  ];
+  if (state.remote) return [el('section', {}, el('h3', { textContent: 'MCP servers' }), el('p', { textContent: `${state.mcp.length ? 'These give every model more tools.' : 'There are none yet. They give every model more tools.'} To add one, ask for it in a chat, or do it at your computer.` }), el('div', { id: 'servers' })), ...general];
   return [
     el('section', {}, el('h3', { textContent: 'MCP servers' }),
       el('p', { textContent: 'MCP servers give every model more tools, like a web browser, a database or your apps. They work in all your chats, old ones too. You can also just ask in a chat, like "add the Notion MCP server", and the model sets it up.' }),
@@ -768,10 +789,7 @@ function toolsPage(redo) {
         el('div', { className: 'row' }, el('small', { textContent: 'Try one:' }), fill('Web browser', 'npx -y @playwright/mcp@latest'), fill('Coding docs', 'npx -y @upstash/context7-mcp')),
         el('p', { className: 'warn', textContent: 'A server that starts with a command runs as a program with full access to this computer. Only add ones you trust. If it needs Node.js and you don\'t have it, the app gets its own copy.' }))),
     el('section', {}, el('h3', { textContent: 'Built in' }), el('p', { textContent: 'In a chat with a folder: list, read, search, write and edit files, and run commands. In every chat: read web pages and set up MCP servers. The app asks first, depending on the permission you pick below the message box.' })),
-    el('section', {}, el('h3', { textContent: 'Steps' }), el('p', { textContent: 'Chats show what the model says and fold its steps into one line, which you can open.' }), el('label', { className: 'choice' }, shown, 'Always show every step')),
-    el('section', {}, el('h3', { textContent: 'Long jobs' }), el('p', { textContent: 'A job runs until it is done, and pauses if the model keeps repeating the same step. A limit also keeps down what a paid model can cost.' }), limit),
-    state.allowed.length > 0 && el('section', {}, el('h3', { textContent: 'Always allowed' }), el('p', { textContent: 'These run without asking.' }),
-      ...state.allowed.map((t) => el('div', { className: 'row device' }, el('span', { textContent: toolLabel(t) }), el('button', { type: 'button', className: 'quiet', textContent: 'Ask again', onclick: redo(() => call('askAgain', t)) })))),
+    ...general,
     el('section', {}, el('h3', { textContent: 'Plugins' }), el('p', { textContent: 'Plugins are small JavaScript files that add tools. They run with full access to this computer, so only add ones you trust.' }),
       ...state.plugins.map((p) => el('p', { className: p.error ? 'warn' : 'status', textContent: p.error ? `${p.file}: ${p.error}` : `${p.name}: ${p.tools.join(', ')}` })),
       el('div', { className: 'row' }, el('button', { className: 'quiet', textContent: 'Open plugin folder', onclick: attempt(() => call('openPlugins')) }), el('button', { className: 'quiet', textContent: 'Reload plugins', onclick: redo(() => call('reloadPlugins')) }))),
@@ -872,6 +890,8 @@ $('restart').onclick = restart;
 $('look').onclick = attempt(() => call('updateCheck'));
 
 const TABS = { services: 'Services', models: 'Models', rules: 'Rules', tools: 'Tools', github: 'GitHub', phone: 'Phone', about: 'About' };
+/** What a phone gets. The rest can only be done at the computer. */
+const PHONE_TABS = { services: 'Services', models: 'Models', rules: 'Rules', tools: 'Tools', notify: 'Notifications', about: 'About' };
 /** Rules that were typed but not saved yet, so changing pages or closing Settings doesn't lose them. */
 let typedRules = null;
 function rulesPage() {
@@ -890,6 +910,7 @@ function rulesPage() {
   });
   return el('section', {}, el('h3', { textContent: 'Rules for all chats' }),
     el('p', { textContent: 'Write down how you want models to work. Every model gets these rules in every chat, old ones too. What you ask in a chat comes first.' }),
+    state.settings.rulesPhone && el('p', { className: 'warn', textContent: `Changed from a phone on ${new Date(state.settings.rulesPhone.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}. If that wasn't you, change the rules back, and remove the phone under Phone.` }),
     el('form', { onsubmit: save }, text, el('div', { className: 'row' }, el('button', { className: 'primary', textContent: 'Save rules' }), status)),
     el('p', { textContent: 'The rules go along with your messages to the service you pick, so don\'t put passwords or keys in them. How well a model keeps to them depends on the model.' }));
 }
@@ -899,13 +920,26 @@ async function openSettings(to = 'services') { tab = to; await drawSettings(); $
 async function drawSettings() {
   await refresh();
   const redo = (fn) => attempt(async (...a) => { await fn(...a); await drawSettings(); });
-  $('tabs').replaceChildren(...Object.entries(TABS).map(([id, textContent]) => el('button', { textContent, ariaPressed: String(id === tab), onclick: attempt(() => openSettings(id)) })));
+  $('tabs').replaceChildren(...Object.entries(state.remote ? PHONE_TABS : TABS).map(([id, textContent]) => el('button', { textContent, ariaPressed: String(id === tab), onclick: attempt(() => openSettings(id)) })));
   if (tab === 'models') { $('settings-body').replaceChildren(el('section', { id: 'choices' })); return drawChoices(); }
-  if (tab === 'rules') return $('settings-body').replaceChildren(rulesPage());
+  if (tab === 'rules') {
+    $('settings-body').replaceChildren(rulesPage());
+    if (!$('rules-note').hidden) { await call('set', { rulesSeen: true }); await refresh(); }
+    return;
+  }
+  if (tab === 'notify') { const box = el('section', {}); $('settings-body').replaceChildren(box); return drawNotifications(box, call, attempt, toast); }
   if (tab === 'tools') { $('settings-body').replaceChildren(...toolsPage(redo).filter(Boolean)); return drawServers(); }
   if (tab === 'about') { $('settings-body').replaceChildren(el('section', { id: 'updates' })); return drawUpdates(); }
   if (tab === 'github') { $('settings-body').replaceChildren(el('section', { id: 'github' })); return drawGitHub(); }
   if (tab === 'phone') { $('settings-body').replaceChildren(el('section', { id: 'phone' })); return drawPhone(); }
+  const memory = el('select', { ariaLabel: 'Ollama chat memory' }, ...[8192, 16384, 32768, 65536, 131072].map((n) => el('option', { value: n, textContent: `${n / 1024}K tokens`, selected: n === state.settings.ollamaContext })));
+  memory.onchange = attempt(() => call('set', { ollamaContext: Number(memory.value) }));
+  const remember = el('section', {}, el('h3', { textContent: 'Ollama chat memory' }), el('p', { textContent: 'For models on your own computer. More lets a model remember longer chats, but needs more graphics memory. Lower it if Ollama is slow or runs out.' }), memory);
+  if (state.remote) {
+    $('settings-body').replaceChildren(el('section', {}, el('h3', { textContent: 'Services' }), el('p', { textContent: 'Keys and addresses can only be changed at your computer.' }),
+      ...state.providers.map((p) => el('div', { className: 'row device' }, el('span', { textContent: p.name }), el('small', { textContent: p.hasKey ? 'Key saved' : p.needsKey ? 'No key yet' : 'No key needed' })))), remember);
+    return;
+  }
   const services = state.providers.map((p) => {
     const status = el('p', { className: 'status', textContent: p.hasKey ? 'Key saved' : p.needsKey ? 'No key yet' : 'No key needed' });
     const key = el('input', { type: 'password', autocomplete: 'off', spellcheck: false, placeholder: p.hasKey ? 'Type a new key to replace it' : p.needsKey ? 'Paste your key' : 'Key, if it needs one', ariaLabel: `${p.name} key` });
@@ -924,16 +958,15 @@ async function drawSettings() {
   });
   const name = el('input', { placeholder: 'Name', ariaLabel: 'Service name' });
   const url = el('input', { placeholder: 'https://example.com/v1', ariaLabel: 'Service address', spellcheck: false });
-  const memory = el('select', { ariaLabel: 'Ollama chat memory' }, ...[8192, 16384, 32768, 65536, 131072].map((n) => el('option', { value: n, textContent: `${n / 1024}K tokens`, selected: n === state.settings.ollamaContext })));
-  memory.onchange = attempt(() => call('set', { ollamaContext: Number(memory.value) }));
   $('settings-body').replaceChildren(
     el('p', { textContent: 'Keys are locked with your Windows account and stay on this computer. Messages, and any files a model reads, go to the service you pick. With Ollama or LM Studio on this computer, they stay here.' }),
     ...services,
     el('section', {}, el('h3', { textContent: 'Add another service' }), el('p', { textContent: 'Works with any service that offers an OpenAI-compatible address.' }),
       el('form', { className: 'row', onsubmit: redo((e) => { e.preventDefault(); return call('addProvider', { name: name.value, baseURL: url.value }); }) }, name, url, el('button', { className: 'primary', textContent: 'Add' }))),
-    el('section', {}, el('h3', { textContent: 'Ollama chat memory' }), el('p', { textContent: 'For models on your own computer. More lets a model remember longer chats, but needs more graphics memory. Lower it if Ollama is slow or runs out.' }), memory));
+    remember);
 }
-$('open-settings').onclick = attempt(() => openSettings());
+$('open-settings').onclick = attempt(async () => { document.body.classList.remove('menu'); await openSettings(); });
+$('rules-note').onclick = attempt(() => openSettings('rules'));
 $('add-folder').onclick = attempt(async () => { const f = await call('pickFolder'); if (f) { await call('openFolder', chatId, f); await openChat(chatId); } });
 $('settings').addEventListener('close', () => { pairing = null; $('settings-body').replaceChildren(); });
 
@@ -943,7 +976,13 @@ document.addEventListener('click', (e) => { const a = e.target.closest('a[href]'
 fitComposer();
 await refresh();
 document.body.classList.toggle('remote', Boolean(state.remote));
-$('open-settings').hidden = Boolean(state.remote);
-$('choose-box').hidden = Boolean(state.remote);
 attempt(drawUpdates)();
-if (state.chats[0]) await openChat(state.chats[0].id); else welcome();
+// A notification opens the chat it is about.
+const wanted = new URLSearchParams(location.search).get('chat');
+if (state.remote) {
+  if (wanted) history.replaceState(null, '', '/');
+  navigator.serviceWorker?.addEventListener('message', attempt(async (e) => { if (!e.data?.open) return; document.querySelectorAll('dialog[open]').forEach((d) => d.close()); await openChat(e.data.open); }));
+  keepNotifications(call).catch(() => {});
+}
+const first = state.chats.find((c) => c.id === wanted) ?? state.chats[0];
+if (first) await openChat(first.id); else welcome();

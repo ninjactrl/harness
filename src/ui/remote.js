@@ -16,6 +16,7 @@ async function post(url, body) {
 }
 
 if (!window.harness) {
+  document.head.append(Object.assign(document.createElement('link'), { rel: 'manifest', href: '/manifest.json' }));
   const secret = location.hash.slice(1);
   if (secret) {
     history.replaceState(null, '', '/');
@@ -23,7 +24,20 @@ if (!window.harness) {
     if (r.error) await stopHere('This phone wasn\'t added', r.error);
   }
   const first = await post('/api/call', { name: 'state' }).catch((err) => ({ error: err.message }));
-  if (first.status === 401) await stopHere('Link this phone', 'On your computer, open NinjaCtrl Harness, then Settings, Phone, Add a phone, and scan the code with this phone\'s camera.');
+  if (first.status === 401) {
+    const waiting = stopHere('Link this phone', 'On your computer, open NinjaCtrl Harness, then Settings, Phone, Add a phone, and scan the code with this phone\'s camera.');
+    // The app on an iPhone's home screen can't be opened by scanning, so a code can be pasted too.
+    const form = document.createElement('form');
+    form.innerHTML = '<input aria-label="Code" placeholder="Or paste a code" autocomplete="off" autocapitalize="off" spellcheck="false" required><button class="primary">Link</button>';
+    const wrong = Object.assign(document.createElement('p'), { className: 'error' });
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const r = await post('/api/pair', { secret: form.querySelector('input').value.trim().split('#').at(-1) }).catch((err) => ({ error: err.message }));
+      if (r.error) wrong.textContent = r.error; else location.replace('/');
+    };
+    document.querySelector('.alone').append(form, wrong);
+    await waiting;
+  }
   if (first.error) await stopHere('Your computer isn\'t answering', first.error);
 
   let tell = () => {};

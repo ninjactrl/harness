@@ -6,7 +6,9 @@ import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Harness } from '../src/core/harness.js';
+import { createPublicKey, verify } from 'node:crypto';
 import { Remote, phoneCalls } from '../src/core/remote.js';
+import { fakePhone } from './open-push.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const lock = { available: () => true, encrypt: (s) => Buffer.from(s).toString('base64'), decrypt: (s) => Buffer.from(s, 'base64').toString() };
@@ -17,7 +19,7 @@ async function setup(t, fail) {
   const log = path.join(dataDir, 'log');
   const harness = new Harness({ dataDir, lock });
   await harness.start();
-  const options = { dataDir, lock, uiDir: path.join(here, '..', 'src', 'ui'), calls: phoneCalls(harness), program: { file: process.execPath, args: [path.join(here, 'fake-tunnel.mjs')], env: { FAKE_LOG: log, FAKE_FAIL: fail ?? '' } } };
+  const options = { dataDir, lock, uiDir: path.join(here, '..', 'src', 'ui'), calls: phoneCalls(harness), chats: () => harness.state().chats, program: { file: process.execPath, args: [path.join(here, 'fake-tunnel.mjs')], env: { FAKE_LOG: log, FAKE_FAIL: fail ?? '' } } };
   const remote = new Remote(options);
   await remote.start();
   t.after(() => remote.stop());
@@ -95,7 +97,7 @@ test('a phone can chat but can\'t reach keys, new folders or full access', async
   await harness.setKey('nanogpt', 'nk-secret');
   await harness.set({ rules: 'Private rule.' });
   const call = as(await join());
-  assert.doesNotMatch((await call('state')).text, /Private rule|nk-secret|bmstc2VjcmV0|baseURL|pluginFolder/);
+  assert.doesNotMatch((await call('state')).text, /nk-secret|bmstc2VjcmV0|baseURL|pluginFolder/);
   for (const name of ['setKey', 'setUrl', 'addProvider', 'openPlugins', 'pickFolder', 'phonePair', 'phoneOn', 'constructor', '__proto__']) assert.match((await call(name, 'nanogpt', 'x')).json().error, /only be done at the computer/, name);
   assert.match((await call('createChat', { folder: dataDir })).json().error, /on the computer first/);
   assert.match((await call('set', { mode: 'full' })).json().error, /Full access/);
@@ -106,9 +108,95 @@ test('a phone can chat but can\'t reach keys, new folders or full access', async
   assert.ok((await call('createChat', { folder: dataDir })).json().value);
   harness.needsKeys = () => true;
   assert.match((await call('approve', 'x', true)).json().error, /on your computer/);
-  await call('set', { mode: 'readonly', rules: 'From the phone.' });
-  assert.equal(harness.state().settings.rules, 'Private rule.');
+  await call('set', { mode: 'readonly' });
   assert.equal(harness.state().settings.mode, 'readonly');
+});
+
+test('a phone can change the safe settings, and the computer hears about changed rules', async (t) => {
+  const { harness, join, as } = await online(t);
+  await harness.mcp.add(JSON.stringify({ mcpServers: { Demo: { command: process.execPath, args: ['private-path.mjs'], env: { TOKEN: 'server-secret' } } } }));
+  const call = as(await join());
+  const state = async () => (await call('state')).json().value;
+  assert.doesNotMatch((await call('state')).text, /private-path|server-secret|bmV/);
+  assert.equal((await state()).mcp[0].name, 'Demo');
+  assert.equal((await call('mcpOn', harness.state().mcp[0].id, false)).json().error, undefined);
+  assert.equal((await state()).mcp[0].on, false);
+  await harness.set({ rules: 'From the computer.' });
+  assert.equal(harness.state().settings.rulesPhone, null);
+  await call('set', { rules: 'From the phone.', maxSteps: 100, showSteps: true, autoUpdate: false, ollamaContext: 65536, rulesSeen: true });
+  const { rules, maxSteps, showSteps, autoUpdate, ollamaContext, rulesPhone } = harness.state().settings;
+  assert.deepEqual([rules, maxSteps, showSteps, autoUpdate, ollamaContext, rulesPhone.seen], ['From the phone.', 100, true, false, 65536, false]);
+  assert.equal((await state()).settings.rules, 'From the phone.');
+  await harness.set({ rulesSeen: true });
+  assert.equal(harness.state().settings.rulesPhone.seen, true);
+  for (const name of ['mcpAdd', 'mcpRemove', 'mcpTool', 'mcpSignIn', 'reloadPlugins', 'githubSignIn', 'githubSignOut', 'phoneNotify', 'phoneRemove', 'repoFolder']) assert.match((await call(name, 'x')).json().error, /only be done at the computer/, name);
+});
+
+test('a phone gets notifications only it can read, and the switch turns them off', async (t) => {
+  const { harness, remote, join, as, dataDir } = await online(t);
+  const phone = fakePhone('https://fcm.googleapis.com/fcm/send/private-address');
+  const sent = [];
+  let answer = 201;
+  remote.fetch = async (url, o) => { sent.push({ url, ...o }); return new Response(null, { status: answer }); };
+  const chat = await harness.createChat();
+  const call = as(await join());
+  const other = as(await join());
+  const { key, on } = (await call('notifications')).json().value;
+  assert.equal(on, false);
+  const done = { type: 'done', chat, ended: 'done', more: false };
+  remote.send(done);
+  assert.match((await call('notifySet', true)).json().error, /from the phone first/);
+  for (const endpoint of ['http://fcm.googleapis.com/x', 'https://127.0.0.1/x', 'https://fcm.googleapis.com.evil.example/x', 'https://fcm.googleapis.com:8443/x']) assert.match((await call('notifyAddress', { ...phone.subscription, endpoint })).json().error, /don't work/, endpoint);
+  await call('notifyAddress', phone.subscription);
+  assert.equal((await call('notifySet', true)).json().error, undefined);
+  assert.equal(sent.length, 0);
+  remote.send(done);
+  remote.send({ type: 'ask', chat });
+  // Quiet: a stopped job, a job with the next message waiting, and everything else.
+  for (const e of [{ ...done, ended: 'stopped' }, { ...done, more: true }, { type: 'text', chat, text: 'x' }, { ...done, chat: 'gone' }]) remote.send(e);
+  await until(() => sent.length === 2);
+  assert.deepEqual(sent.map((s) => phone.open(s.body)), [{ title: 'New chat', body: 'The job is done.', chat }, { title: 'New chat', body: 'It needs your OK to go on.', chat }]);
+  // The proof of who sent it holds up.
+  const [, token, open] = /^vapid t=(.+), k=(.+)$/.exec(sent[0].headers.authorization);
+  assert.equal(open, key);
+  const [head, claims, proof] = token.split('.');
+  const point = Buffer.from(key, 'base64url');
+  const publicKey = createPublicKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256', x: point.subarray(1, 33).toString('base64url'), y: point.subarray(33).toString('base64url') } });
+  assert.ok(verify('sha256', Buffer.from(`${head}.${claims}`), { key: publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(proof, 'base64url')));
+  assert.equal(JSON.parse(Buffer.from(claims, 'base64url')).aud, 'https://fcm.googleapis.com');
+  // Kept locked, and off for this phone only when asked, from either side.
+  assert.doesNotMatch(await fs.readFile(path.join(dataDir, 'phone', 'phone.json'), 'utf8'), /private-address|"d":/);
+  assert.doesNotMatch(JSON.stringify(remote.state()), /private-address/);
+  assert.equal((await other('notifications')).json().value.on, false);
+  await call('notifySet', false);
+  remote.send(done);
+  const { id } = remote.state().devices[0];
+  await remote.setNotify(id, true);
+  assert.equal((await call('notifyTest')).json().error, undefined);
+  assert.equal(sent.length, 3);
+  // The phone took back its permission.
+  answer = 410;
+  assert.match((await call('notifyTest')).json().error, /no longer takes/);
+  assert.deepEqual([remote.state().devices[0].notify, remote.state().devices[0].ready], [false, false]);
+});
+
+test('a phone can move its link to its home screen, but can\'t let another phone in', async (t) => {
+  const { remote, visit, join, as } = await online(t);
+  const old = as(await join());
+  const { value: code } = (await old('homeCode')).json();
+  const { id } = remote.state().devices[0];
+  const moved = await visit('/api/pair', { body: { secret: code } });
+  assert.equal(moved.status, 200);
+  assert.deepEqual(remote.state().devices.map((d) => d.id), [id]);
+  assert.equal((await old('state')).status, 401);
+  const home = as(moved.headers['set-cookie'][0].split(';')[0]);
+  assert.equal((await home('state')).status, 200);
+  assert.equal((await visit('/api/pair', { body: { secret: code } })).status, 403);
+  // A code of a removed phone is worthless.
+  const { value: late } = (await home('homeCode')).json();
+  await remote.removeDevice(id);
+  assert.equal((await visit('/api/pair', { body: { secret: late } })).status, 403);
+  assert.equal(remote.state().devices.length, 0);
 });
 
 test('events reach a linked phone, and removing it cuts it off', async (t) => {

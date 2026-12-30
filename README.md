@@ -43,7 +43,7 @@ Put a file called `AGENTS.md` in a project to tell models how it is built, teste
 
 Under **Settings**, **Rules**, write how you want models to work, such as "Always answer in Dutch" or "Ask me before you add a new package", and press **Save rules**. Every model gets them in every chat, old ones and chats on your phone too, from your next message. What you ask in a chat comes first. To stop using them, clear the box and save.
 
-You can only see and change the rules at the computer. They go along with your messages to the service you pick, so leave out passwords and keys. They can't change permissions or skip your approval, and how well a model keeps to them depends on the model.
+You can change the rules on the computer and on your phone. When a phone changed them, the computer shows **Rules changed from a phone**. They go along with your messages to the service you pick, so leave out passwords and keys. They can't change permissions or skip your approval, and how well a model keeps to them depends on the model.
 
 ## Images and model settings
 
@@ -89,7 +89,8 @@ The app can give itself a web address on your own domain, through a [Cloudflare 
 3. Choose **Add a phone** and scan the code with your phone's camera.
 
 - The address is public, but only phones you add can use it. Each code works once, for 10 minutes. Remove a lost phone in **Settings**.
-- A phone can chat, approve changes and commands, and start chats in folders you have already used or in any of your GitHub repositories. It can also update the app, from the menu. The computer is out of reach for a minute or two while it restarts. It can also allow a model to add an MCP server, unless that needs a key. It can't see or change keys, addresses or plugins, or turn on full access.
+- A phone can chat, approve changes and commands, and start chats in folders you have already used or in any of your GitHub repositories. It can also update the app, from the menu. The computer is out of reach for a minute or two while it restarts. It can also allow a model to add an MCP server, unless that needs a key. Its **Settings** can change your rules, the listed models, Ollama chat memory, steps, long jobs, always allowed tools and updates, and turn MCP servers on or off. It can't see or change keys, addresses or plugins, sign in to GitHub, add phones, or turn on full access.
+- **Notifications** tell you when a job is done, pauses, runs into a problem or needs your OK. Turn them on in **Settings**, **Notifications** on the phone. Each phone has its own switch, and the computer shows it too. On an iPhone or iPad, first add the app to your home screen; that page gives you the steps and a code. Google, Apple, Mozilla or Microsoft passes a notification on, but only your phone can read it. It holds the chat's title and what happened, which can show on a locked screen.
 - The app opens no ports on your network. Traffic passes through Cloudflare, which could technically read it, as with any site it hosts.
 - The computer must be on, awake and signed in to Windows.
 - The app downloads Cloudflare's `cloudflared` program the first time and checks it against a known fingerprint.
@@ -168,7 +169,7 @@ npm test         # test the engine
 npm run dist     # build the Windows installer, on Windows
 ```
 
-`src/core` is the engine, `src/core/providers` has one file per kind of service, `src/core/github.js` handles Git and GitHub, `src/core/mcp.js` connects MCP servers, `src/core/setup.js` lets a model add them, `src/core/remote.js` is phone access, `src/core/updates.js` fetches new versions, and `src/ui` is the window.
+`src/core` is the engine, `src/core/providers` has one file per kind of service, `src/core/github.js` handles Git and GitHub, `src/core/mcp.js` connects MCP servers, `src/core/setup.js` lets a model add them, `src/core/remote.js` is phone access, `src/core/push.js` sends notifications to phones, `src/core/updates.js` fetches new versions, and `src/ui` is the window.
 
 To release, change `version` in `package.json`, describe it in `CHANGELOG.md` and push to `main`. GitHub tests the app on Windows and publishes it under **Releases**.
 

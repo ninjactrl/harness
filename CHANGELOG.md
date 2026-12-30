@@ -1,5 +1,14 @@
 # What's new
 
+## 1.0.0
+
+- Get a notification on your phone when a job is done, pauses, runs into a problem or needs your OK, even when the phone is locked. Turn it on under **Settings**, **Notifications** on the phone. Each phone has its own switch, which you can also change on the computer under **Settings**, **Phone**.
+- On an iPhone, the app has to be on your home screen first. The same page shows you how.
+- Your phone now has **Settings**: rules, which models are listed, Ollama chat memory, MCP servers on or off, long jobs, steps, tools you always allow, and updates.
+- Keys, addresses, new servers, plugins, GitHub sign-ins, linked phones and turning on full access stay on the computer.
+- When rules are changed from a phone, the computer shows it.
+- Messages at the bottom of the screen no longer hide behind an open page of Settings.
+
 ## 0.11.0
 
 - Set rules for all your chats. Under **Settings**, **Rules**, write how you want models to work, such as "Always answer in Dutch" or "Keep answers short".

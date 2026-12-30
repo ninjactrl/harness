@@ -36,7 +36,7 @@ const RECENT = 20;
 const SEEN = { claude: 70, claudeBytes: 18e6, others: 12 };
 /** Settings a person can change for one model, as their name and what the model list calls them. */
 const LIMITS = ['context', 'maxOutput'];
-const EMPTY = { keys: {}, urls: {}, custom: [], models: {}, shown: {}, mcp: [], allowed: [], ollamaContext: 32768, mode: 'ask', effort: 'medium', model: null, autoUpdate: true, showSteps: false, releases: [], maxSteps: 0, github: null, repoFolder: null, rules: '' };
+const EMPTY = { keys: {}, urls: {}, custom: [], models: {}, shown: {}, mcp: [], allowed: [], ollamaContext: 32768, mode: 'ask', effort: 'medium', model: null, autoUpdate: true, showSteps: false, releases: [], maxSteps: 0, github: null, repoFolder: null, rules: '', rulesPhone: null };
 /** Rules go along with every message, so they can't be endless. */
 const MAX_RULES = 20_000;
 
@@ -129,10 +129,10 @@ export class Harness {
 
   /** What the window may see. Keys never leave this class. */
   state() {
-    const { keys, mode, effort, model, ollamaContext, autoUpdate, maxSteps, showSteps, rules } = this.#settings;
+    const { keys, mode, effort, model, ollamaContext, autoUpdate, maxSteps, showSteps, rules, rulesPhone } = this.#settings;
     return {
       providers: this.#all().map((p) => ({ ...p, hasKey: Boolean(keys[p.id]) })),
-      settings: { mode, effort, model, ollamaContext, autoUpdate, maxSteps, showSteps, rules },
+      settings: { mode, effort, model, ollamaContext, autoUpdate, maxSteps, showSteps, rules, rulesPhone },
       chats: [...this.#chats.values()].sort((a, b) => b.updated - a.updated).map(({ id, title, updated, folder }) => ({ id, title, updated, folder, running: this.#running.has(id) })),
       plugins: this.#plugins.map(({ name, file, error, tools }) => ({ name, file, error, tools: tools?.map((t) => t.name) ?? [] })),
       mcp: this.mcp.state(),
@@ -142,13 +142,16 @@ export class Harness {
     };
   }
 
-  async set(changes) {
+  /** Rules changed from a phone are pointed out at the computer until someone there has seen them. */
+  async set(changes, phone = false) {
     const s = this.#settings;
     if (typeof changes.rules === 'string') {
       const rules = changes.rules.trim();
       if (rules.length > MAX_RULES) throw new Error(`These rules are too long. Shorten them to ${MAX_RULES.toLocaleString('en')} characters; they now have ${rules.length.toLocaleString('en')}.`);
+      if (rules !== s.rules) s.rulesPhone = phone ? { at: Date.now(), seen: false } : null;
       s.rules = rules;
     }
+    if (changes.rulesSeen === true && s.rulesPhone) s.rulesPhone = { ...s.rulesPhone, seen: true };
     if (MODES.includes(changes.mode)) s.mode = changes.mode;
     if (['low', 'medium', 'high', 'xhigh', 'max'].includes(changes.effort)) s.effort = changes.effort;
     if (changes.model?.provider && changes.model?.id) s.model = { provider: String(changes.model.provider), id: String(changes.model.id) };
@@ -157,6 +160,7 @@ export class Harness {
     if (typeof changes.autoUpdate === 'boolean') s.autoUpdate = changes.autoUpdate;
     if (Number.isInteger(changes.ollamaContext) && changes.ollamaContext >= 2048) s.ollamaContext = changes.ollamaContext;
     await this.#saveSettings();
+    if (phone) this.emit({ type: 'settings' });
   }
 
   async setKey(id, key) {
@@ -431,9 +435,9 @@ export class Harness {
     this.#running.set(id, run);
     run.done = this.#run(c, text, { model, effort, run, images, files, item }).then((finished) => {
       this.#running.delete(id);
-      this.emit({ type: 'done', chat: id });
       // After Stop or an error, waiting messages stay where they are until the person sends them.
       const next = run.next ? c.queue?.find((q) => q.id === run.next) : finished && c.queue?.[0];
+      this.emit({ type: 'done', chat: id, ended: run.ended, more: Boolean(next) });
       if (next) this.#deliver(c, next, run.mode);
     });
     return run.done;
@@ -652,6 +656,7 @@ export class Harness {
         if (r.stop === 'refusal') throw new Error(`${model.name} declined to answer this. Try rewording it, or pick another model.`);
         if (!r.calls.length) {
           if (r.stop === 'length') throw new Error('The answer was cut off because it reached the model\'s limit. Send "continue", or start a new chat if this one is long.');
+          run.ended = 'done';
           return true;
         }
         const results = [];
@@ -679,6 +684,7 @@ export class Harness {
     } catch (err) {
       if (live.text) await this.#add(c, { role: 'assistant', text: live.text, model: pick.id, stopped: true });
       await this.#saveChat(c);
+      run.ended = signal.aborted ? 'stopped' : err.paused ? 'paused' : 'error';
       const message = signal.aborted ? 'Stopped.' : provider?.explain(err) ?? err.message;
       if (!run.next) this.emit({ type: signal.aborted ? 'note' : 'error', chat: id, text: message });
       return Boolean(err.paused);

@@ -1,7 +1,7 @@
 {
   "name": "ninjactrl-harness",
   "productName": "NinjaCtrl Harness",
-  "version": "0.11.0",
+  "version": "1.0.0",
   "description": "One Windows app for working with Claude, Ollama, NanoGPT and other AI models on your own files",
   "author": "NinjaCtrl",
   "private": true,

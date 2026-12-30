@@ -1,0 +1,10 @@
+{
+  "name": "NinjaCtrl Harness",
+  "short_name": "Harness",
+  "id": "/",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#071c40",
+  "theme_color": "#071c40",
+  "icons": [{ "src": "/logo.png", "sizes": "128x128", "type": "image/png" }]
+}

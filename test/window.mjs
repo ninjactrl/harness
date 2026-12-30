@@ -1,6 +1,7 @@
 // Opens the real app against a stand-in for Ollama and works through a job, start to finish.
 // Usage: node test/window.mjs [path to the built app]. It needs Playwright.
 import { zip } from './zip.mjs';
+import { fakePhone } from './open-push.mjs';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import os from 'node:os';
@@ -54,7 +55,11 @@ const server = http.createServer(async (req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 
 // A stand-in for GitHub's list of repositories.
-const hub = http.createServer((req, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(req.headers.authorization.endsWith('octo') ? [{ full_name: 'octo/website', private: false, pushed_at: '2026-01-02' }, { full_name: 'octo/a-repository-with-quite-a-long-name', private: true, pushed_at: '2026-01-01' }] : [{ full_name: 'second/shop', private: true, pushed_at: '2026-01-03' }])); });
+const pushed = [];
+const pushPhone = fakePhone('https://fcm.googleapis.com/fcm/send/test-phone');
+const hub = http.createServer(async (req, res) => {
+  // The same stand-in takes the notifications for the phone.
+  if (req.url === '/fcm/send/test-phone') { const parts = []; for await (const c of req) parts.push(c); pushed.push(pushPhone.open(Buffer.concat(parts))); res.statusCode = 201; return res.end(); } res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(req.headers.authorization.endsWith('octo') ? [{ full_name: 'octo/website', private: false, pushed_at: '2026-01-02' }, { full_name: 'octo/a-repository-with-quite-a-long-name', private: true, pushed_at: '2026-01-01' }] : [{ full_name: 'second/shop', private: true, pushed_at: '2026-01-03' }])); });
 await new Promise((r) => hub.listen(0, '127.0.0.1', r));
 hub.unref();
 // A stand-in for Git, so signing in can be tried without a real account.
@@ -96,10 +101,20 @@ async function phone() {
     req.pipe(http.request({ host: '127.0.0.1', port, path: req.url, method: req.method, headers }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); }).on('error', () => res.destroy()));
   });
   await new Promise((r) => edge.listen(0, '127.0.0.1', r));
-  const browser = await chromium.launch();
+  // The full browser: the slimmed-down one never allows notifications.
+  const browser = await chromium.launch({ channel: 'chromium' });
   try {
     const at = `http://localhost:${edge.address().port}/`;
     const context = await browser.newContext({ ...devices['iPhone 14'] });
+    // This browser has no notification service behind it, so its part is played here.
+    await context.addInitScript((subscription) => {
+      let allowed = 'default';
+      let sub = null;
+      Object.defineProperty(Notification, 'permission', { get: () => allowed });
+      Notification.requestPermission = async () => { allowed = 'granted'; return allowed; };
+      PushManager.prototype.getSubscription = async () => sub;
+      PushManager.prototype.subscribe = async () => { sub = { toJSON: () => subscription }; return sub; };
+    }, pushPhone.subscription);
     const p = await context.newPage();
     p.on('pageerror', (e) => errors.push(`phone: ${e.message}`));
     await p.goto(at);
@@ -117,8 +132,10 @@ async function phone() {
     if (shots) await p.screenshot({ path: path.join(shots, '13-phone-chat.png') });
     await p.getByRole('button', { name: 'Chats' }).click();
     await p.waitForTimeout(300);
-    assert.equal(await p.getByRole('button', { name: 'Settings', exact: true }).count(), 0);
+    assert.equal(await p.getByRole('button', { name: 'Settings', exact: true }).count(), 1);
     if (shots) await p.screenshot({ path: path.join(shots, '14-phone-menu.png') });
+    await phoneSettings(p);
+    await p.getByRole('button', { name: 'Chats' }).click();
     await p.getByRole('button', { name: 'New chat in a folder' }).click();
     await p.locator('#folder-list .pick').click();
     await p.getByText('Ready to work in').waitFor();
@@ -183,16 +200,100 @@ async function phone() {
     await p.getByRole('button', { name: 'Send now' }).click();
     await p.getByText('Changed course.').waitFor();
     await p.getByRole('button', { name: 'Send', exact: true }).waitFor();
+    // Two finished jobs were announced. The one cut short by "Send now" was not.
+    for (let i = 0; pushed.filter((n) => n.body === 'The job is done.').length < 2; i++) { assert.ok(i < 50, JSON.stringify(pushed)); await p.waitForTimeout(100); }
+    assert.deepEqual(pushed.map((n) => n.body), ['Notifications work on this phone.', 'It needs your OK to go on.', 'The job is done.', 'The job is done.']);
     await shot('16-phones');
+    // An iPhone's browser has no notifications, but the app on its home screen does. A code moves the link there.
+    const safari = await context.newPage();
+    await safari.addInitScript(() => { delete window.PushManager; });
+    await safari.goto(at);
+    await safari.getByRole('button', { name: 'Chats' }).click();
+    await safari.getByRole('button', { name: 'Settings', exact: true }).click();
+    await safari.locator('#tabs').getByRole('button', { name: 'Notifications' }).click();
+    await safari.getByRole('button', { name: 'Get a code' }).click();
+    const code = await safari.getByLabel('Code for the app on your home screen').inputValue();
+    if (shots) await safari.screenshot({ path: path.join(shots, '53-iphone-steps.png') });
+    const home = await (await browser.newContext({ ...devices['iPhone 14'] })).newPage();
+    await home.goto(at);
+    await home.getByLabel('Code').fill('wrong');
+    await home.getByRole('button', { name: 'Link', exact: true }).click();
+    await home.getByText('already used or is too old').waitFor();
+    assert.equal(await home.locator('.error').evaluate((x) => getComputedStyle(x).color), 'rgb(163, 58, 0)', 'the error can be read');
+    if (shots) await home.screenshot({ path: path.join(shots, '54-wrong-code.png') });
+    await home.getByLabel('Code').fill(code);
+    await home.getByRole('button', { name: 'Link', exact: true }).click();
+    await home.getByRole('button', { name: 'Chats' }).waitFor();
+    await home.close();
+    await safari.close();
     await page.getByRole('button', { name: 'Remove', exact: true }).click();
     await page.getByText(/^iPhone, added/).waitFor({ state: 'detached' });
     await p.reload();
     await p.getByRole('heading', { name: 'Link this phone' }).waitFor();
     // The window can close while the app stays available.
     await page.locator('#settings [data-close]').click();
+    await shot('50-rules-note');
+    await page.getByRole('button', { name: 'Rules changed from a phone' }).click();
+    await page.getByText(/^Changed from a phone on/).waitFor();
+    assert.match(await page.getByLabel('Rules for all chats').inputValue(), /Written on the phone/);
+    await page.locator('#rules-note').waitFor({ state: 'hidden' });
+    await shot('51-rules-from-phone');
+    await page.locator('#settings [data-close]').click();
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
     assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isVisible()), false);
   } finally { await browser.close(); edge.closeAllConnections(); edge.close(); }
+}
+/** Changes settings on the phone, turns on notifications, and checks that every page fits. */
+async function phoneSettings(p) {
+  await p.getByRole('button', { name: 'Settings', exact: true }).click();
+  const tab = (name) => p.locator('#tabs').getByRole('button', { name, exact: true }).click();
+  const size = p.viewportSize();
+  await p.getByText('Keys and addresses can only be changed at your computer.').waitFor();
+  assert.equal(await p.locator('#settings-body input').count(), 0);
+  await tab('Rules');
+  await p.getByLabel('Rules for all chats').fill('Written on the phone.');
+  await p.getByRole('button', { name: 'Save rules' }).click();
+  await p.getByText('Saved. They count from your next message.').waitFor();
+  await p.setViewportSize({ width: 320, height: size.height });
+  assert.ok(await p.evaluate(() => document.querySelector('#rules+.row button').getBoundingClientRect().bottom <= document.getElementById('settings-body').getBoundingClientRect().bottom), 'Save rules is in view');
+  await p.setViewportSize(size);
+  await tab('Tools');
+  await p.getByRole('button', { name: 'Turn off: Demo' }).click();
+  await p.getByRole('button', { name: 'Turn on: Demo' }).waitFor();
+  await tab('Notifications');
+  await p.getByLabel('Send notifications to this phone').check();
+  await p.getByRole('button', { name: 'Send a test' }).click();
+  await p.getByText('Sent. It should arrive').waitFor();
+  assert.equal(pushed.at(-1).body, 'Notifications work on this phone.');
+  await page.getByLabel('Send notifications to this iPhone').waitFor();
+  if (shots) await p.screenshot({ path: path.join(shots, '43-phone-notifications-toast.png') });
+  await p.waitForFunction(() => !document.getElementById('toast').textContent);
+  for (const [i, name] of ['Services', 'Models', 'Rules', 'Tools', 'Notifications', 'About'].entries()) {
+    await tab(name);
+    await p.waitForTimeout(400);
+    for (const width of [320, 390]) {
+      await p.setViewportSize({ width, height: size.height });
+      if (shots) await p.screenshot({ path: path.join(shots, `${44 + i}-phone-${name.toLowerCase()}-${width}.png`) });
+      assert.deepEqual(await p.evaluate(() => ['settings', 'tabs', 'settings-body'].filter((id) => { const x = document.getElementById(id); return x.scrollWidth > x.clientWidth; })), [], `${name} fits at ${width}`);
+    }
+  }
+  // A real browser shows what arrives, through the page's own service worker.
+  const { origin } = new URL(p.url());
+  await p.context().grantPermissions(['notifications'], { origin });
+  const cdp = await p.context().newCDPSession(p);
+  const registered = new Promise((r) => { cdp.on('ServiceWorker.workerRegistrationUpdated', ({ registrations }) => { if (registrations[0]) r(registrations[0].registrationId); }); });
+  await cdp.send('ServiceWorker.enable');
+  await cdp.send('ServiceWorker.deliverPushMessage', { origin, registrationId: await registered, data: JSON.stringify({ title: 'My chat', body: 'The job is done.', chat: 'abc' }) });
+  const shown = () => p.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => [n.title, n.body, n.tag, n.data.chat]));
+  for (let i = 0; !(await shown()).length; i++) { assert.ok(i < 50, 'the notification is shown'); await p.waitForTimeout(100); }
+  assert.deepEqual(await shown(), [['My chat', 'The job is done.', 'abc', 'abc']]);
+  await cdp.detach();
+  await tab('Notifications');
+  await p.emulateMedia({ colorScheme: 'dark' });
+  if (shots) await p.screenshot({ path: path.join(shots, '52-phone-notifications-dark.png') });
+  await p.emulateMedia({ colorScheme: 'light' });
+  await p.setViewportSize(size);
+  await p.locator('#settings [data-close]').click();
 }
 /** Checks that nothing at the bottom overlaps, sticks out or takes too much room, on a normal and a small phone, with a long model name and with Claude's extra choice. */
 async function tidy(p, name, most) {

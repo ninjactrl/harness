@@ -77,6 +77,7 @@ const calls = {
   phoneOptions: (options) => remote.setOptions(options),
   phoneUnlink: () => remote.unlink(),
   phoneRemove: (id) => remote.removeDevice(id),
+  phoneNotify: (id, on) => remote.setNotify(id, on),
   phonePair: () => {
     const link = remote.pair();
     const qr = qrcode(0, 'M');
@@ -139,12 +140,12 @@ async function start() {
     emit: (event) => { tell(event); remote?.send(event); },
     open: (url) => shell.openExternal(url),
     shrink: shrinkPicture,
-    // Only for tests: a stand-in for GitHub.
-    fetch: (url, options) => net.fetch(!app.isPackaged && process.env.HARNESS_GITHUB ? String(url).replace('https://api.github.com', process.env.HARNESS_GITHUB) : url, { ...options, credentials: 'omit' }),
+    // Only for tests: stand-ins for GitHub and for the service that passes on notifications.
+    fetch: (url, options) => net.fetch(!app.isPackaged && process.env.HARNESS_GITHUB ? String(url).replace('https://api.github.com', process.env.HARNESS_GITHUB).replace('https://fcm.googleapis.com', process.env.HARNESS_GITHUB) : url, { ...options, credentials: 'omit' }),
   });
   await harness.start();
   remote = new Remote({
-    dataDir: app.getPath('userData'), lock: harness.lock, uiDir: path.join(here, 'ui'), calls: phoneCalls(harness, () => updates), fetch: harness.fetch, changed: phoneChanged,
+    dataDir: app.getPath('userData'), lock: harness.lock, uiDir: path.join(here, 'ui'), calls: phoneCalls(harness, () => updates), fetch: harness.fetch, changed: phoneChanged, chats: () => harness.state().chats,
     // Only for tests: a stand-in for Cloudflare's program.
     program: !app.isPackaged && process.env.HARNESS_TUNNEL ? { file: process.execPath, args: [process.env.HARNESS_TUNNEL], env: { ELECTRON_RUN_AS_NODE: '1' } } : null,
   });
