@@ -141,10 +141,12 @@ async function phone() {
     // The app is updated from the phone.
     await p.getByRole('button', { name: 'Chats' }).click();
     const look = p.locator('#look');
-    for (let i = 0; i < 3 && await look.isVisible(); i++) { await look.click().catch(() => {}); await p.waitForTimeout(400); }
+    const ready = p.getByRole('button', { name: 'Restart to update' });
+    await look.or(ready).first().waitFor();
+    for (let i = 0; i < 40 && !await ready.isVisible(); i++) { if (await look.isEnabled({ timeout: 300 }).catch(() => false)) await look.click({ timeout: 1000 }).catch(() => {}); await p.waitForTimeout(300); }
     if (shots) await p.screenshot({ path: path.join(shots, '34-phone-update.png') });
     p.once('dialog', (d) => d.accept());
-    await p.getByRole('button', { name: 'Restart to update' }).click();
+    await ready.click();
     await p.getByText('Updating your computer').waitFor();
     for (let i = 0; !(await fs.readFile(path.join(data, 'tunnel.log'), 'utf8')).includes('installed'); i++) { assert.ok(i < 50); await p.waitForTimeout(100); }
     await p.locator('#log').click({ position: { x: 380, y: 300 }, force: true });
