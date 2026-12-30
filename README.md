@@ -20,11 +20,22 @@ A Windows app for putting AI models to work on your own files. Use Claude, Ollam
 | LM Studio | Its local server turned on. No key. |
 | Anything else | Its address and key, under **Add another service** |
 
+## Attached files
+
+Attach up to 20 files at a time, 40 MB each, from your computer or phone. Any kind of file works:
+
+- **Zips** are opened. The model gets a list of what is inside, the text and up to 20 pictures.
+- **PDF, Word, Excel and PowerPoint** files are read as text. A scanned PDF has no text, so attach pictures of its pages instead.
+- **Text and code** go along as they are. The model reads long files in parts.
+- **Anything else**, such as a program or a font, can't be read, but a model can put it in your project.
+
+In a chat with a folder, a model can save an attached file into the project, after asking you unless you allowed edits. It never replaces a file that is already there. Files that look like passwords or keys, such as `.env`, are left out unless you say yes. The app keeps a copy of what you attach until you delete the chat.
+
 ## Images and model settings
 
 Services can list hundreds of models. Under **Settings**, **Models**, turn off the ones you don't use.
 
-Attach pictures with **Attach image**, or paste or drop them into a chat. The app shrinks large ones first.
+Attach files with **Attach files**, or paste or drop them into a chat. See [Attached files](#attached-files). Large pictures are shrunk first.
 
 Many services don't say which of their models can see images, so those start as text only. To change that, open the model list and press the gear beside a model:
 
@@ -64,7 +75,7 @@ The app can give itself a web address on your own domain, through a [Cloudflare 
 3. Choose **Add a phone** and scan the code with your phone's camera.
 
 - The address is public, but only phones you add can use it. Each code works once, for 10 minutes. Remove a lost phone in **Settings**.
-- A phone can chat, approve changes and commands, and start chats in folders you have already used or in any of your GitHub repositories. It can also allow a model to add an MCP server, unless that needs a key. It can't see or change keys, addresses or plugins, or turn on full access.
+- A phone can chat, approve changes and commands, and start chats in folders you have already used or in any of your GitHub repositories. It can also update the app, from the menu. The computer is out of reach for a minute or two while it restarts. It can also allow a model to add an MCP server, unless that needs a key. It can't see or change keys, addresses or plugins, or turn on full access.
 - The app opens no ports on your network. Traffic passes through Cloudflare, which could technically read it, as with any site it hosts.
 - The computer must be on, awake and signed in to Windows.
 - The app downloads Cloudflare's `cloudflared` program the first time and checks it against a known fingerprint.

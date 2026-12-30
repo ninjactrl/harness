@@ -18,6 +18,7 @@
   <button id="new-plain" class="quiet">New chat without files</button>
   <ul id="chats"></ul>
   <button id="restart" class="primary" hidden>Restart to update</button>
+  <button id="look" class="quiet" hidden>Check for updates</button>
   <button id="open-settings" class="quiet">Settings</button>
 </nav>
 <main>
@@ -29,8 +30,8 @@
     <textarea id="input" rows="2" placeholder="Ask a question or describe a job"></textarea>
     <ul id="pics" hidden></ul>
     <div class="row">
-      <button type="button" id="attach" aria-label="Attach image"><span class="wide">Attach image</span><span class="tight" aria-hidden="true">+</span></button>
-      <input type="file" id="files" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" multiple hidden>
+      <button type="button" id="attach" aria-label="Attach files"><span class="wide">Attach files</span><span class="tight" aria-hidden="true">+</span></button>
+      <input type="file" id="files" multiple hidden>
       <button type="button" id="model" aria-haspopup="dialog">Pick a model</button>
       <label><span class="wide">Permission </span><select id="mode" aria-label="Permission">
         <option value="ask" data-short="Ask first">Ask before changes</option>

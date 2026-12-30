@@ -50,7 +50,8 @@ export class Updates {
   /** Closes the app, puts the new version in and opens it again. */
   install() {
     if (this.#s.status !== 'ready') throw new Error('There is no update to install yet.');
-    this.updater.quitAndInstall(true, true);
+    // A phone that asked for this gets its answer before the app goes.
+    setTimeout(() => this.updater.quitAndInstall(true, true), 500);
   }
 
   #failed(err) {

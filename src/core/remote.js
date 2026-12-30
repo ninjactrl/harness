@@ -27,7 +27,7 @@ const same = (a, b) => a.length === b.length && timingSafeEqual(Buffer.from(a), 
 class Refused extends Error { constructor(status, message) { super(message); this.status = status; } }
 
 /** What a linked phone may do. Keys, addresses, plugins and this page's own settings stay on the computer. */
-export function phoneCalls(harness) {
+export function phoneCalls(harness, updates = () => null) {
   // A phone can use full access when it is already on, but only the person at the computer can turn it on.
   const safe = (mode) => { if (mode === 'full' && harness.state().settings.mode !== 'full') throw new Error('Full access can only be turned on at the computer.'); return mode; };
   const folders = () => [...new Set(harness.state().chats.map((c) => c.folder).filter(Boolean))];
@@ -37,10 +37,15 @@ export function phoneCalls(harness) {
       return { remote: true, folders: folders(), settings: s.settings, chats: s.chats, plugins: [], mcp: [], allowed: [], github: s.github, providers: s.providers.map(({ id, name, type, needsKey, hasKey }) => ({ id, name, type, needsKey, hasKey })) };
     },
     set: ({ model, effort, mode }) => harness.set({ model, effort, mode: safe(mode) }),
+    update: () => updates()?.state() ?? { possible: false },
+    updateCheck: () => { updates().check(); },
+    updateInstall: () => updates().install(),
     models: (id) => harness.models(id),
     setModel: (provider, id, changes) => harness.setModel(provider, id, changes),
     chat: (id) => harness.chat(id),
     image: (chat, id) => harness.image(chat, id),
+    addFile: (name, data) => harness.files.add(name, data),
+    dropFile: (id) => harness.files.drop(id),
     createChat: ({ folder = null } = {}) => {
       if (folder && !folders().includes(folder)) throw new Error('Open that folder on the computer first.');
       return harness.createChat({ folder });
@@ -48,8 +53,8 @@ export function phoneCalls(harness) {
     githubRepos: () => harness.github.repos(),
     openRepo: (repo, account) => harness.openRepo(repo, account),
     deleteChat: (id) => harness.deleteChat(id),
-    send: (id, text, { model, mode, effort, images }) => { harness.send(id, String(text), { model, mode: safe(mode), effort, images }); },
-    queue: (id, text, { model, effort, images }) => harness.queue(id, String(text), { model, effort, images }),
+    send: (id, text, { model, mode, effort, images, files }) => { harness.send(id, String(text), { model, mode: safe(mode), effort, images, files }); },
+    queue: (id, text, { model, effort, images, files }) => harness.queue(id, String(text), { model, effort, images, files }),
     sendNow: (id, item) => { harness.sendNow(id, item); },
     unqueue: (id, item) => harness.unqueue(id, item),
     stop: (id) => harness.stop(id),

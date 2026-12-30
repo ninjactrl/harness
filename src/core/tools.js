@@ -3,8 +3,8 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
 const SKIP = new Set(['.git', 'node_modules', '.venv', 'venv', '__pycache__', 'dist', 'build', '.next', 'target', 'bin', 'obj']);
-const SECRET = /(^|[\\/])(\.env(\..*)?|\.npmrc|\.netrc|id_[a-z0-9]+|.*\.(pem|key|pfx|p12|kdbx))$/i;
-const MAX_OUTPUT = 30000;
+export const SECRET = /(^|[\\/])(\.env(\..*)?|\.npmrc|\.netrc|id_[a-z0-9]+|.*\.(pem|key|pfx|p12|kdbx))$/i;
+export const MAX_OUTPUT = 30000;
 
 const str = (description) => ({ type: 'string', description });
 const schema = (properties, required) => ({ type: 'object', properties, required, additionalProperties: false });

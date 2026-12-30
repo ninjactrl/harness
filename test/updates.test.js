@@ -22,6 +22,8 @@ test('an update downloads, shows its notes as text, and goes in only when asked'
   assert.deepEqual([...new Set(seen)], ['checking', 'downloading', 'ready']);
   assert.deepEqual([u.state().version, u.state().notes, updater.installed], ['1.1.0', '- Faster chats', null]);
   u.install();
+  // The answer goes out first.
+  await new Promise((r) => setTimeout(r, 600));
   assert.deepEqual(updater.installed, [true, true]);
 });
 

@@ -139,7 +139,7 @@ function drawQueue() {
   $('queue').hidden = !waiting.length;
   $('queue').replaceChildren(...waiting.length ? [el('p', { textContent: $('stop').hidden ? 'Not sent yet' : 'Waiting for the current answer' }),
     ...waiting.map((q) => el('div', { className: 'queued' },
-      el('span', { textContent: [q.text, q.images.length && `(${q.images.length} ${q.images.length === 1 ? 'image' : 'images'})`].filter(Boolean).join(' ') }),
+      el('span', { textContent: [q.text, q.images.length && `(${q.images.length} ${q.images.length === 1 ? 'image' : 'images'})`, q.files?.length && `(${q.files.length} ${q.files.length === 1 ? 'file' : 'files'})`].filter(Boolean).join(' ') }),
       el('button', { type: 'button', className: 'quiet', textContent: 'Send now', title: $('stop').hidden ? '' : 'Cuts the current step short', onclick: attempt(() => call('sendNow', chatId, q.id)) }),
       el('button', { type: 'button', className: 'quiet', title: 'Remove', ariaLabel: `Remove "${q.text.slice(0, 40)}"`, textContent: '×', onclick: attempt(() => call('unqueue', chatId, q.id)) })))] : []);
   if (follow) log.scrollTop = log.scrollHeight;
@@ -163,7 +163,7 @@ function reasoning(text) {
 
 function addMessage(m) {
   if (m.role === 'user') {
-    const box = put(el('div', { className: 'msg you' }, m.images && el('div', { className: 'pics' }, ...m.images.map(picture)), m.text && el('span', { textContent: m.text })));
+    const box = put(el('div', { className: 'msg you' }, m.images && el('div', { className: 'pics' }, ...m.images.map(picture)), m.files && el('div', { className: 'pics' }, ...m.files.map(fileCard)), m.text && el('span', { textContent: m.text })));
     box.setAttribute('aria-label', 'You');
   }
   else if (m.role === 'assistant') {
@@ -179,6 +179,7 @@ function addMessage(m) {
 const LABEL = {
   list_files: (i) => ['Looked in', i.path], read_file: (i) => ['Read', i.path], search_files: (i) => ['Searched for', i.text],
   write_file: (i) => ['Write', i.path], edit_file: (i) => ['Edit', i.path], run_command: (i) => ['Run', i.command],
+  read_attachment: (i) => ['Read attachment', i.file], save_attachment: (i) => ['Save attachment', `${i.file} to ${i.to}`],
   read_web_page: (i) => ['Read page', i.url],
   find_mcp_servers: (i) => ['Looked for MCP servers', i.query], list_mcp_servers: () => ['Checked your MCP servers', ''],
   github_sign_in: () => ['Sign in to GitHub', ''],
@@ -251,7 +252,7 @@ function showAsk(e) {
     e.warning && el('p', { className: 'warn', textContent: e.warning }),
     e.change && changes(e.change),
     input && el('pre', { textContent: input }),
-    el('p', { textContent: e.change ? 'Make this change?' : command ? 'Run this command? Commands can reach beyond the project folder.' : e.server ? `Let ${e.server} do this?` : e.call.name === 'read_web_page' ? 'Open this web page?' : e.call.name === 'github_sign_in' ? 'Sign in to GitHub? The browser opens on your computer, and models can then use your repositories in chats with a folder.' : e.call.name === 'remove_mcp_server' ? 'Remove this server and its saved keys from the app?' : e.kind === 'command' ? 'Run this plugin tool?' : 'Allow this?' }),
+    el('p', { textContent: e.change ? 'Make this change?' : command ? 'Run this command? Commands can reach beyond the project folder.' : e.server ? `Let ${e.server} do this?` : e.call.name === 'save_attachment' ? 'Put this in your project folder?' : e.call.name === 'read_web_page' ? 'Open this web page?' : e.call.name === 'github_sign_in' ? 'Sign in to GitHub? The browser opens on your computer, and models can then use your repositories in chats with a folder.' : e.call.name === 'remove_mcp_server' ? 'Remove this server and its saved keys from the app?' : e.kind === 'command' ? 'Run this plugin tool?' : 'Allow this?' }),
     el('div', { className: 'row' }, el('button', { className: 'primary', textContent: 'Allow', onclick: answer(true) }), e.always && !state.remote && el('button', { className: 'quiet', textContent: 'Always allow', title: 'Stop asking for this tool, in every chat', onclick: answer(true, true) }), el('button', { className: 'quiet', textContent: 'Don\'t allow', onclick: answer(false) }))));
   card.scrollIntoView({ block: 'nearest' });
 }
@@ -284,7 +285,11 @@ window.harness.onEvent((e) => {
   if (e.type === 'github') { attempt(refresh)(); if ($('settings').open) attempt(drawGitHub)(); return; }
   if (e.type === 'mcp') { if (e.error) toast(e.error); if ($('settings').open) attempt(drawServers)(); return; }
   // The phone was asleep or out of reach, so show what happened meanwhile.
-  if (e.type === 'back') { attempt(() => (chatId ? openChat(chatId) : refresh()))(); return; }
+  if (e.type === 'back') { attempt(async () => {
+    // After an update, the page itself is new too.
+    if (state.remote && (await call('update')).current !== running) return location.reload();
+    await (chatId ? openChat(chatId) : refresh());
+  })(); return; }
   if (e.type === 'done' || (e.type === 'message' && !state.chats.some((c) => c.id === e.chat))) refresh();
   if (e.chat !== chatId) return;
   if (e.type === 'queue') { chat.queue = e.queue; drawQueue(); }
@@ -309,9 +314,10 @@ $('composer').onsubmit = attempt(async (e) => {
   const text = $('input').value;
   if (!text.trim() && !pics.length) return;
   if (!state.settings.model) return openModels();
-  if (pics.length && !await canSee()) return;
+  if (pics.some((p) => !p.url && !p.id)) return toast('A file is still being added. Try again in a moment.');
+  if (pics.some((p) => p.url) && !await canSee()) return;
   const waits = !$('stop').hidden;
-  await call(waits ? 'queue' : 'send', chatId, text, { model: state.settings.model, mode: $('mode').value, effort: $('effort').value, images: pics.map(({ name, url }) => ({ name, data: url.split(',')[1] })) });
+  await call(waits ? 'queue' : 'send', chatId, text, { model: state.settings.model, mode: $('mode').value, effort: $('effort').value, images: pics.filter((p) => p.url).map(({ name, url }) => ({ name, data: url.split(',')[1] })), files: pics.filter((p) => p.id).map((p) => p.id) });
   $('input').value = '';
   pics = [];
   drawPics();
@@ -345,10 +351,12 @@ $('new-plain').onclick = attempt(() => newChat(null));
 
 // ---- images
 
+const weigh = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1000))} KB`);
+const fileCard = (f) => el('span', { className: 'file', title: f.name }, el('span', { textContent: f.name }), el('small', { textContent: !f.id ? 'Adding' : f.count === undefined ? weigh(f.size) : `${f.count} ${f.count === 1 ? 'file' : 'files'}` }));
 function drawPics() {
   fitInput();
   $('pics').hidden = !pics.length;
-  $('pics').replaceChildren(...pics.map((p) => el('li', {}, el('img', { src: p.url, alt: p.name }), el('button', { type: 'button', title: 'Remove', ariaLabel: `Remove ${p.name}`, textContent: '×', onclick: () => { pics = pics.filter((x) => x !== p); drawPics(); } }))));
+  $('pics').replaceChildren(...pics.map((p) => el('li', {}, p.url ? el('img', { src: p.url, alt: p.name }) : fileCard(p), el('button', { type: 'button', title: 'Remove', ariaLabel: `Remove ${p.name}`, textContent: '×', onclick: () => { p.gone = true; pics = pics.filter((x) => x !== p); drawPics(); if (p.id) call('dropFile', p.id).catch(() => {}); } }))));
 }
 
 /** Shrinks a picture to a size every service takes. */
@@ -369,16 +377,42 @@ async function shrink(file) {
   return { name: file.name || 'image', url };
 }
 
+const base64 = (file) => new Promise((resolve, reject) => {
+  const r = new FileReader();
+  r.onload = () => resolve(r.result.slice(r.result.indexOf(',') + 1));
+  // A dropped folder ends up here too.
+  r.onerror = () => reject(new Error(`${file.name} can't be read. To work on a whole folder, start a chat in it, or zip it first.`));
+  r.readAsDataURL(file);
+});
+
+/** Pictures are shrunk here and shown to the model. Everything else goes to the app, which opens zips and documents. */
 async function attach(files) {
-  const images = [...files].filter((f) => f.type.startsWith('image/'));
-  if (!images.length) return toast('Only pictures can be attached. For other files, start a chat in their folder.');
-  if (pics.length + images.length > 10) return toast('Attach up to 10 images at a time.');
+  const list = [...files];
+  const count = (yes) => pics.filter((p) => Boolean(p.url) === yes).length;
+  if (count(false) + list.length > 20) return toast('Attach up to 20 files at a time. To send more, zip them first.');
   const into = chatId;
-  const ready = await Promise.all(images.map(shrink));
-  if (into !== chatId) return;
-  pics = [...pics, ...ready];
-  drawPics();
-  if (state.settings.model) await canSee();
+  const here = () => (into === chatId ? pics : drafts.get(into)?.pics ?? []);
+  const keep = (next) => { if (into === chatId) { pics = next; drawPics(); } else if (drafts.has(into)) drafts.get(into).pics = next; };
+  let see = false;
+  let hidden = 0;
+  await Promise.all(list.map(async (file) => {
+    const picture = file.type.startsWith('image/') && file.type !== 'image/svg+xml' && await shrink(file).catch(() => null);
+    if (picture && here().filter((p) => p.url).length < 10) { see = true; return keep([...here(), picture]); }
+    const card = { name: file.name || 'file', size: file.size };
+    keep([...here(), card]);
+    try {
+      if (file.size > 40e6) throw new Error(`${file.name} is too large. The most is 40 MB.`);
+      const added = await call('addFile', card.name, await base64(file));
+      if (card.gone) return await call('dropFile', added.id);
+      Object.assign(card, added);
+      hidden += added.pictures;
+      keep(here());
+    } catch (err) { keep(here().filter((p) => p !== card)); toast(err.message); }
+  }));
+  if (into !== chatId || !state.settings.model) return;
+  if (see) return canSee();
+  const { provider, id } = state.settings.model;
+  if (hidden && !(await call('models', provider)).find((x) => x.id === id)?.images) toast(`${id} is set to text only, so it can't see the ${hidden === 1 ? 'picture' : `${hidden} pictures`} in there. If it can see images, press the gear beside it in the model list and turn on Image.`);
 }
 
 /** Checks that the picked model takes images, and opens its settings when it doesn't. */
@@ -680,14 +714,22 @@ async function drawGitHub() {
 
 // ---- updates
 
+let running = null;
 const restart = attempt(async () => {
   await refresh();
   if (state.chats.some((c) => c.running) && !confirm('A chat is still working. Restarting stops it. Restart now?')) return;
   await call('updateInstall');
+  if (state.remote) toast('Updating your computer. It answers again in a minute or two.');
 });
 async function drawUpdates() {
   const u = await call('update');
+  running ??= u.current;
   $('restart').hidden = u.status !== 'ready';
+  // On the computer this is under Settings, About.
+  $('look').hidden = !state.remote || !u.possible || u.status === 'ready';
+  $('look').disabled = ['checking', 'downloading'].includes(u.status);
+  $('look').textContent = { checking: 'Checking', downloading: `Downloading ${u.version}: ${u.percent}%`, latest: `${u.current} is the newest version` }[u.status] ?? 'Check for updates';
+  if (state.remote && u.status === 'error') toast(u.error);
   const box = document.getElementById('updates');
   if (!box) return;
   const say = {
@@ -703,6 +745,7 @@ async function drawUpdates() {
     el('p', {}, el('a', { href: 'https://github.com/ninjactrl/harness/releases', textContent: 'All versions' }))].filter(Boolean));
 }
 $('restart').onclick = restart;
+$('look').onclick = attempt(() => call('updateCheck'));
 
 const TABS = { services: 'Services', models: 'Models', tools: 'Tools', github: 'GitHub', phone: 'Phone', about: 'About' };
 let tab = 'services';
@@ -755,5 +798,5 @@ await refresh();
 document.body.classList.toggle('remote', Boolean(state.remote));
 $('open-settings').hidden = Boolean(state.remote);
 $('choose-box').hidden = Boolean(state.remote);
-if (!state.remote) attempt(drawUpdates)();
+attempt(drawUpdates)();
 if (state.chats[0]) await openChat(state.chats[0].id); else welcome();

@@ -133,7 +133,7 @@ test('single tools and whole servers can be turned off', async (t) => {
   assert.ok(!seen[0].tools.some((x) => x.function.name === 'demo__echo'));
   await h.mcp.setOn(server, false);
   await h.send(id, 'b', NANO);
-  assert.deepEqual(seen[1].tools.map((x) => x.function.name), ['read_web_page', 'find_mcp_servers', 'list_mcp_servers', 'add_mcp_server', 'remove_mcp_server']);
+  assert.deepEqual(seen[1].tools.map((x) => x.function.name), ['read_web_page', 'read_attachment', 'find_mcp_servers', 'list_mcp_servers', 'add_mcp_server', 'remove_mcp_server']);
   await assert.rejects(h.mcp.add(EVERYTHING, 'demo'), /already a server/);
 });
 

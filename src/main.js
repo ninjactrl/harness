@@ -29,6 +29,8 @@ const calls = {
   models: (id, fresh) => harness.models(id, fresh),
   setModel: (provider, id, changes) => harness.setModel(provider, id, changes),
   image: (chat, id) => harness.image(chat, id),
+  addFile: (name, data) => harness.files.add(name, data),
+  dropFile: (id) => harness.files.drop(id),
   reloadPlugins: () => harness.loadPlugins(),
   openPlugins: () => shell.openPath(harness.state().pluginFolder),
   chat: (id) => harness.chat(id),
@@ -135,20 +137,34 @@ async function start() {
     },
     emit: (event) => { tell(event); remote?.send(event); },
     open: (url) => shell.openExternal(url),
+    shrink: shrinkPicture,
     // Only for tests: a stand-in for GitHub.
     fetch: (url, options) => net.fetch(!app.isPackaged && process.env.HARNESS_GITHUB ? String(url).replace('https://api.github.com', process.env.HARNESS_GITHUB) : url, { ...options, credentials: 'omit' }),
   });
   await harness.start();
   remote = new Remote({
-    dataDir: app.getPath('userData'), lock: harness.lock, uiDir: path.join(here, 'ui'), calls: phoneCalls(harness), fetch: harness.fetch, changed: phoneChanged,
+    dataDir: app.getPath('userData'), lock: harness.lock, uiDir: path.join(here, 'ui'), calls: phoneCalls(harness, () => updates), fetch: harness.fetch, changed: phoneChanged,
     // Only for tests: a stand-in for Cloudflare's program.
     program: !app.isPackaged && process.env.HARNESS_TUNNEL ? { file: process.execPath, args: [process.env.HARNESS_TUNNEL], env: { ELECTRON_RUN_AS_NODE: '1' } } : null,
   });
   await remote.start();
-  updates = new Updates({ updater: app.isPackaged && process.platform === 'win32' ? electronUpdater.autoUpdater : null, current: app.getVersion(), auto: () => harness.state().settings.autoUpdate, changed: () => tell({ type: 'update' }) });
+  // Only for tests: a stand-in for the updater.
+  const pretend = !app.isPackaged && process.env.HARNESS_UPDATER ? (await import(process.env.HARNESS_UPDATER)).default : null;
+  updates = new Updates({ updater: app.isPackaged && process.platform === 'win32' ? electronUpdater.autoUpdater : pretend, current: app.getVersion(), auto: () => harness.state().settings.autoUpdate, changed: () => { tell({ type: 'update' }); remote.send({ type: 'update' }); } });
   updates.start();
   phoneChanged();
   open(process.argv.includes('--hidden') && remote.options.on);
+}
+
+/** Pictures from attached zips, made small enough for every service. */
+async function shrinkPicture({ data, type }) {
+  let image = nativeImage.createFromBuffer(data);
+  if (image.isEmpty()) return null;
+  const { width, height } = image.getSize();
+  if (Math.max(width, height) <= 1568 && data.length <= 1.1e6) return { data, type };
+  if (Math.max(width, height) > 1568) image = image.resize({ [width >= height ? 'width' : 'height']: 1568, quality: 'best' });
+  const png = image.toPNG();
+  return png.length <= 1.1e6 ? { data: png, type: 'image/png' } : { data: image.toJPEG(88), type: 'image/jpeg' };
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();

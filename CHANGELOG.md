@@ -1,5 +1,11 @@
 # What's new
 
+## 0.8.0
+
+- Attach any file, not only pictures. The app opens zips, and reads PDF, Word, Excel and PowerPoint files for the model.
+- Models can put attached files, such as a logo, straight into your project.
+- Update the app from your phone: open the menu and press **Check for updates**.
+
 ## 0.7.0
 
 - **Settings**, **GitHub** signs you in with your browser. If Git on your computer already uses GitHub, you're signed in from the start.

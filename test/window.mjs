@@ -1,5 +1,6 @@
 // Opens the real app against a stand-in for Ollama and works through a job, start to finish.
 // Usage: node test/window.mjs [path to the built app]. It needs Playwright.
+import { zip } from './zip.mjs';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import os from 'node:os';
@@ -61,7 +62,7 @@ if (process.platform !== 'win32') {
   await fs.copyFile('test/fake-git.mjs', path.join(bin, 'git.mjs'));
   await fs.writeFile(path.join(bin, 'git'), `#!/bin/sh\nexec "${process.execPath}" "${path.join(bin, 'git.mjs')}" "$@"\n`, { mode: 0o755 });
 }
-const options = { env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, FAKE_GIT: bin, FAKE_SIGNIN: '1500', HARNESS_GITHUB: `http://127.0.0.1:${hub.address().port}`, HARNESS_DATA: data, HARNESS_TUNNEL: path.join(path.dirname(fileURLToPath(import.meta.url)), 'fake-tunnel.mjs'), FAKE_LOG: path.join(data, 'tunnel.log') }, ...(built ? { executablePath: built, args: [] } : { executablePath: require('electron'), args: ['.', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] }) };
+const options = { env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, FAKE_GIT: bin, FAKE_SIGNIN: '1500', HARNESS_GITHUB: `http://127.0.0.1:${hub.address().port}`, HARNESS_DATA: data, HARNESS_UPDATER: new URL('fake-updater.mjs', import.meta.url).href, HARNESS_TUNNEL: path.join(path.dirname(fileURLToPath(import.meta.url)), 'fake-tunnel.mjs'), FAKE_LOG: path.join(data, 'tunnel.log') }, ...(built ? { executablePath: built, args: [] } : { executablePath: require('electron'), args: ['.', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] }) };
 let app = await _electron.launch(options);
 const errors = [];
 let page = await app.firstWindow();
@@ -137,6 +138,22 @@ async function phone() {
       await p.getByText('Ready to work in website').waitFor();
       if (shots) await p.screenshot({ path: path.join(shots, '32-phone-repo.png') });
     }
+    // The app is updated from the phone.
+    await p.getByRole('button', { name: 'Chats' }).click();
+    const look = p.locator('#look');
+    for (let i = 0; i < 3 && await look.isVisible(); i++) { await look.click().catch(() => {}); await p.waitForTimeout(400); }
+    if (shots) await p.screenshot({ path: path.join(shots, '34-phone-update.png') });
+    p.once('dialog', (d) => d.accept());
+    await p.getByRole('button', { name: 'Restart to update' }).click();
+    await p.getByText('Updating your computer').waitFor();
+    for (let i = 0; !(await fs.readFile(path.join(data, 'tunnel.log'), 'utf8')).includes('installed'); i++) { assert.ok(i < 50); await p.waitForTimeout(100); }
+    await p.locator('#log').click({ position: { x: 380, y: 300 }, force: true });
+    await p.locator('#files').setInputFiles([{ name: 'a design kit with quite a long name.zip', mimeType: '', buffer: zip({ 'a.txt': 'a', 'b.txt': 'b' }) }, { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('x') }]);
+    await p.locator('#pics').getByText('2 files').waitFor();
+    await p.waitForFunction(() => !document.getElementById('toast').textContent);
+    if (shots) await p.screenshot({ path: path.join(shots, '35-phone-files.png') });
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    for (let n = 2; n; n--) await p.locator('#pics button').first().click();
     await tidy(p, '17-phone-idle', 125);
     await p.getByLabel('Message').fill('Do a long job');
     await p.getByRole('button', { name: 'Send', exact: true }).click();
@@ -326,12 +343,18 @@ try {
   await page.getByLabel('Image', { exact: true }).check();
   await shot('7-model-settings');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.locator('#models').waitFor({ state: 'hidden' });
   await page.getByLabel('Message').fill('What is in this picture?');
   await shot('8-attached');
   await page.keyboard.press('Enter');
   await page.getByText('It is a green square.').waitFor();
   await page.waitForFunction(() => document.querySelector('.pics img')?.naturalWidth === 1568);
   await shot('9-image');
+  const kit = zip({ 'PROMPT.md': 'Make it navy and green.', 'screenshots/main.png': png, 'logo/logo.png': png });
+  await page.locator('#files').setInputFiles([{ name: 'design-kit.zip', mimeType: 'application/zip', buffer: kit }, { name: 'a report with quite a long name for a file.txt', mimeType: 'text/plain', buffer: Buffer.from('Sales went up.') }]);
+  await page.getByText('3 files').waitFor();
+  await page.locator('#pics').getByText('1 KB').waitFor();
+  await shot('33-files');
   assert.equal(asked.at(-1).options.num_ctx, 64000);
   assert.equal(Buffer.from(asked.at(-1).messages.at(-1).images[0], 'base64').readUInt32BE(16), 1568);
   await app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ filePaths: [f] }); }, folder);

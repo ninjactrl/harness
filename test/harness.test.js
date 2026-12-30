@@ -302,7 +302,7 @@ test('a text-only model refuses an image until Image is turned on, then receives
   await h.setModel('ollama', 'local', { images: true, context: 9000, maxOutput: 300 });
   await h.send(id, 'what is this', { ...NANO, ...pic });
   await h.send(id, '', { ...OLLAMA, ...pic });
-  assert.deepEqual(seen[0].body.messages[1].content, [{ type: 'text', text: 'what is this' }, { type: 'image_url', image_url: { url: `data:image/png;base64,${PNG}` } }]);
+  assert.deepEqual(seen[0].body.messages[1].content, [{ type: 'text', text: 'what is this\n\n[Attached: shot.png]' }, { type: 'image_url', image_url: { url: `data:image/png;base64,${PNG}` } }]);
   assert.equal(seen[0].body.max_tokens, 900);
   assert.deepEqual(seen[1].body.messages[1].images, [PNG]);
   assert.deepEqual(seen[1].body.options, { num_ctx: 9000, num_predict: 300 });
