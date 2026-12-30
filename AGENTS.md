@@ -23,6 +23,7 @@ Electron and plain JavaScript modules. No build step, no framework, few dependen
 | `src/core/mcp.js`, `setup.js` | MCP servers, and letting a model add them |
 | `src/core/github.js`, `programs.js`, `node.js` | Git and GitHub, and own copies of missing programs |
 | `src/core/remote.js`, `src/ui/remote.js` | Phone access through a Cloudflare tunnel |
+| `src/core/releases.js` | The "Test and release on GitHub" switch: what models are told, and the workflow they set up |
 | `src/core/updates.js` | Updates |
 | `src/ui/` | The window. The phone shows the same page |
 
@@ -63,5 +64,5 @@ node test/window.mjs     # works through the real app with a stand-in for the AI
 2. Add a `## x.y.z` section at the top of `CHANGELOG.md`, in words for the people who use the app. It becomes the release page. Update `README.md`.
 3. Read the whole change with `git diff --cached` and check that nothing private is in it.
 4. Commit and push to `main`. Never force-push.
-5. GitHub tests the app on Windows and publishes it only if everything passes. That takes a while: follow it with `gh run watch --exit-status`, with a time limit of 900 seconds, and run it again if the time is up. If it fails, read `gh run view --log-failed`, fix the cause and push again.
+5. GitHub tests the app on Windows and publishes it only if everything passes. That takes a while: get the run's number with `gh run list --commit <full commit id> --json databaseId,status`, follow it with `gh run watch <number> --exit-status` and a time limit of 900 seconds, and run that again if the time is up. If it fails, read `gh run view <number> --log-failed`, fix the cause and push again.
 6. Check that `gh release view` shows the new version before you say it is out.

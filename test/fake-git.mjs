@@ -32,5 +32,6 @@ if (a === 'credential-manager') {
   mkdirSync(path.join(args.at(-1), '.git'), { recursive: true });
   if (b === '-c') writeFileSync(path.join(args.at(-1), '.git', 'user'), c.split('=')[1]);
   writeFileSync(path.join(args.at(-1), '.git', 'origin'), args.at(-2));
+  writeFileSync(path.join(args.at(-1), '.git', 'config'), `[remote "origin"]\n\turl = ${args.at(-2)}\n`);
 }
 else console.log(`git ran ${args.join(' ')}`);

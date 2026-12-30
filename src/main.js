@@ -34,6 +34,7 @@ const calls = {
   reloadPlugins: () => harness.loadPlugins(),
   openPlugins: () => shell.openPath(harness.state().pluginFolder),
   chat: (id) => harness.chat(id),
+  setReleases: (id, on) => harness.setReleases(id, on),
   createChat: (options) => harness.createChat(options),
   deleteChat: (id) => harness.deleteChat(id),
   // The answer arrives as events, so the window doesn't wait for it here.

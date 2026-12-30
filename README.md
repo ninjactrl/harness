@@ -98,6 +98,17 @@ Signing in uses [Git Credential Manager](https://github.com/git-ecosystem/git-cr
 
 If Git, `gh` or Node.js is missing, the app downloads its own copy when a command needs it and checks it against a known fingerprint. The copies work only inside the app.
 
+## Test and release on GitHub
+
+A chat in a GitHub repository has a switch at the top, **Test and release on GitHub**. It counts for every chat in that repository, with any model, on the computer and on your phone. With it on, a model delivers each change like this:
+
+1. It builds the change, adds a test, tries it on your computer and looks at its own screenshots.
+2. It raises the version, describes the change in `CHANGELOG.md` and pushes it.
+3. GitHub tests and builds it on a real Windows computer, and publishes a release only if everything passes.
+4. If something fails, the model fixes it and tries again. It tells you when the release is out.
+
+The first time, the model adds a workflow, tests, a `CHANGELOG.md` and an `AGENTS.md` to a repository that has none, so that takes longer. How well a model keeps to this depends on the model. Commands still wait for your OK unless you chose full access. Anyone can download releases of a public repository. Windows tests are free for public repositories, and private ones use the minutes in your GitHub plan.
+
 ## While a model works
 
 While a job runs, you see what the model says and one line for what it is doing now. Its steps fold into a line such as "Changed 3 files, ran 4 commands". Click it to see each step, or to undo a change. To always see every step, turn on **Always show every step** under Settings, Tools.

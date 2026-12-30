@@ -1,5 +1,11 @@
 # What's new
 
+## 0.10.0
+
+- A new switch above chats in a GitHub repository: **Test and release on GitHub**. With it on, models finish and test each change, and GitHub tests it again on a real Windows computer, builds it and publishes it as a release. You only try finished releases.
+- The switch counts for every chat in that repository, with any model, and works from your phone.
+- If a repository can't do this yet, the model sets it up.
+
 ## 0.9.0
 
 - Models can look at pictures in your project, such as a design or a screenshot of the app they are building. That lets them check their own screens. The model has to be able to see images.

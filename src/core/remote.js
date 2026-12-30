@@ -58,6 +58,7 @@ export function phoneCalls(harness, updates = () => null) {
     sendNow: (id, item) => { harness.sendNow(id, item); },
     unqueue: (id, item) => harness.unqueue(id, item),
     stop: (id) => harness.stop(id),
+    setReleases: (id, on) => harness.setReleases(id, on),
     setMode: (id, mode) => harness.setMode(id, safe(mode)),
     approve: (id, yes) => {
       if (yes && harness.needsKeys(id)) throw new Error('This needs a key. Answer it on your computer.');

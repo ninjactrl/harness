@@ -104,6 +104,7 @@ async function openChat(id) {
   $('where').textContent = chat.folder ?? 'No folder open';
   $('add-folder').hidden = Boolean(chat.folder) || Boolean(state.remote);
   $('composer').hidden = false;
+  drawReleases();
   showUsage();
   if (!chat.messages.length) log.append(el('div', { className: 'empty' }, el('p', { textContent: chat.folder ? `Ready to work in ${folderName(chat.folder)}. Changes and commands wait for your OK unless you choose otherwise below.` : 'Ask anything. To let the model work on files and run commands, open a folder. You can do that now or later in this chat.' })));
   for (const m of chat.messages) addMessage(m);
@@ -113,7 +114,24 @@ async function openChat(id) {
   await refresh();
 }
 
+/** The switch above a chat in a GitHub repository. */
+function drawReleases() {
+  $('releases').hidden = !chat.releases?.repo;
+  $('releases').firstElementChild.checked = Boolean(chat.releases?.on);
+  $('releases').title = chat.releases?.repo ? `For every chat in ${chat.releases.repo}` : '';
+}
+$('releases').firstElementChild.onchange = attempt(async () => {
+  const { repo } = chat.releases;
+  const on = $('releases').firstElementChild.checked;
+  try {
+    if (on && !confirm(`Test and release every change to ${repo} on GitHub?\n\nModels then push finished changes by themselves. GitHub tests and builds them on Windows, and publishes a new release when everything passes. If the repository is public, anyone can download it.\n\nCommands still wait for your OK unless you chose full access.`)) return;
+    await call('setReleases', chatId, on);
+    toast(on ? `On for every chat in ${repo}, from your next message.` : `Off for ${repo}, from your next message.`);
+  } finally { drawReleases(); }
+});
+
 function welcome() {
+  $('releases').hidden = true;
   document.body.classList.remove('menu');
   $('title').textContent = 'Welcome';
   $('where').textContent = '';
@@ -166,7 +184,7 @@ const DOING = {
   list_files: () => 'Looking through the files', read_file: (i) => `Reading ${fileName(i.path)}`, search_files: () => 'Searching the files', view_picture: (i) => `Looking at ${fileName(i.path)}`,
   write_file: (i) => `Writing ${fileName(i.path)}`, edit_file: (i) => `Editing ${fileName(i.path)}`, run_command: (i) => i.about?.trim() || 'Running a command',
   read_attachment: (i) => `Reading ${fileName(i.file)}`, save_attachment: (i) => `Saving ${fileName(i.to)}`, read_web_page: () => 'Reading a web page',
-  find_mcp_servers: () => 'Looking for MCP servers', list_mcp_servers: () => 'Checking your MCP servers', github_sign_in: () => 'Signing in to GitHub',
+  find_mcp_servers: () => 'Looking for MCP servers', list_mcp_servers: () => 'Checking your MCP servers', github_sign_in: () => 'Signing in to GitHub', release_recipe: () => 'Looking up how to release',
   add_mcp_server: (i) => `Adding ${i.name}`, remove_mcp_server: (i) => `Removing ${i.name}`,
 };
 function drawNow(text) {
@@ -240,6 +258,7 @@ const LABEL = {
   list_files: (i) => ['Looked in', i.path], read_file: (i) => ['Read', i.path], search_files: (i) => ['Searched for', i.text],
   write_file: (i) => ['Write', i.path], edit_file: (i) => ['Edit', i.path], run_command: (i) => ['Run', i.command],
   view_picture: (i) => ['Looked at', i.path],
+  release_recipe: () => ['Looked up how to release', ''],
   read_attachment: (i) => ['Read attachment', i.file], save_attachment: (i) => ['Save attachment', `${i.file} to ${i.to}`],
   read_web_page: (i) => ['Read page', i.url],
   find_mcp_servers: (i) => ['Looked for MCP servers', i.query], list_mcp_servers: () => ['Checked your MCP servers', ''],
@@ -379,6 +398,7 @@ function paint() {
 
 window.harness.onEvent((e) => {
   if (e.type === 'phone') { if (e.error) toast(e.error); if ($('settings').open) drawPhone(); return; }
+  if (e.type === 'releases') { if (chat && chat.releases?.repo?.toLowerCase() === e.repo.toLowerCase()) { chat.releases = { repo: chat.releases.repo, on: e.on }; drawReleases(); } return; }
   if (e.type === 'update') { attempt(drawUpdates)(); return; }
   if (e.type === 'github') { attempt(refresh)(); if ($('settings').open) attempt(drawGitHub)(); return; }
   if (e.type === 'mcp') { if (e.error) toast(e.error); if ($('settings').open) attempt(drawServers)(); return; }

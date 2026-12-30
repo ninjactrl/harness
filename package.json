@@ -1,7 +1,7 @@
 {
   "name": "ninjactrl-harness",
   "productName": "NinjaCtrl Harness",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "One Windows app for working with Claude, Ollama, NanoGPT and other AI models on your own files",
   "author": "NinjaCtrl",
   "private": true,
@@ -9,7 +9,7 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/harness.test.js test/remote.test.js test/mcp.test.js test/updates.test.js test/github.test.js test/files.test.js",
+    "test": "node --test test/harness.test.js test/remote.test.js test/mcp.test.js test/updates.test.js test/github.test.js test/files.test.js test/releases.test.js",
     "dist": "electron-builder --win --publish never"
   },
   "build": {

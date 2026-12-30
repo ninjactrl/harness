@@ -138,6 +138,17 @@ async function phone() {
       await p.locator('#repo-list .pick').click();
       await p.getByText('Ready to work in website').waitFor();
       if (shots) await p.screenshot({ path: path.join(shots, '32-phone-repo.png') });
+      // The switch for releases: a no leaves it off, a yes is saved.
+      const releases = p.getByRole('switch', { name: 'Test and release on GitHub' });
+      p.once('dialog', (d) => d.dismiss());
+      await releases.click();
+      assert.equal(await releases.isChecked(), false);
+      p.once('dialog', (d) => d.accept());
+      await releases.click();
+      await p.getByText('On for every chat in octo/website').waitFor();
+      assert.equal(await releases.isChecked(), true);
+      assert.deepEqual(JSON.parse(await fs.readFile(path.join(data, 'settings.json'), 'utf8')).releases, ['octo/website']);
+      if (shots) await p.screenshot({ path: path.join(shots, '38-phone-releases.png') });
     }
     // The app is updated from the phone.
     await p.getByRole('button', { name: 'Chats' }).click();
