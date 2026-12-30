@@ -14,6 +14,14 @@ const { version, build } = JSON.parse(readFileSync('package.json', 'utf8'));
 const wait = async (what, fn, seconds = 90) => { for (let i = 0; i < seconds * 2; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 500)); } throw new Error(`Waited too long for ${what}`); };
 const run = (file, ...args) => execFileSync(file, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], timeout: 600_000 });
 
+const say = (text) => console.log(`${new Date().toISOString().slice(11, 19)} ${text}`);
+/** Gives up on something that never ends, and shows what was still running. */
+async function within(what, job, seconds = 60) {
+  let timer;
+  const late = new Promise((_, no) => { timer = setTimeout(() => { console.log(run('ps', '-eo', 'pid,ppid,stat,etimes,args', '--cols', '220').split('\n').filter((l) => /harness|AppImage|mount_|dpkg|pkexec/i.test(l)).join('\n')); no(new Error(`Waited too long for ${what}`)); }, seconds * 1000); });
+  try { return await Promise.race([job, late]); } finally { clearTimeout(timer); }
+}
+
 const keys = [];
 const server = createServer(async (req, res) => {
   if (req.url === '/v1/models') { keys.push(req.headers.authorization); res.setHeader('content-type', 'application/json'); return res.end('{"data":[{"id":"kept-model"}]}'); }
@@ -37,8 +45,11 @@ async function tryUpdate(kind, exe, installed, running) {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), `${kind}-`));
   const env = { ...process.env, HARNESS_DATA: path.join(home, 'data'), XDG_CACHE_HOME: path.join(home, 'cache'), XDG_CONFIG_HOME: path.join(home, 'config') };
   const withApp = async (fn) => {
+    say(`${kind}: opening`);
     const app = await _electron.launch({ executablePath: exe, args: [], env });
-    try { const page = await app.firstWindow(); page.setDefaultTimeout(60_000); await page.getByRole('button', { name: 'Settings', exact: true }).click(); await fn(page, app); } finally { await app.close().catch(() => {}); }
+    app.process().stderr?.on('data', (d) => { if (/error|cannot|fail/i.test(d) && !/dbus|gpu|vaapi/i.test(d)) say(`app: ${String(d).trim().slice(0, 500)}`); });
+    const gone = new Promise((r) => { app.process().once('exit', r); });
+    try { const page = await app.firstWindow(); page.setDefaultTimeout(60_000); await page.getByRole('button', { name: 'Settings', exact: true }).click(); await fn(page, gone); } finally { say(`${kind}: closing`); app.close().catch(() => {}); await within('the app to close', gone); say(`${kind}: closed`); }
   };
   const check = async (page, v) => {
     await page.locator('#chats .chat').first().waitFor();
@@ -62,15 +73,15 @@ async function tryUpdate(kind, exe, installed, running) {
     await page.getByLabel('Kept key').press('Enter');
     await wait('the key to reach the service', () => keys.includes('Bearer key-to-keep'));
   });
-  await withApp(async (page, app) => {
+  await withApp(async (page, gone) => {
     await check(page, version);
     await page.getByRole('button', { name: 'Check for updates' }).click({ timeout: 5000 }).catch(() => {});
     const go = page.locator('#updates').getByRole('button', { name: 'Restart to update' });
     await go.waitFor({ timeout: 120_000 });
     if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `60-update-${kind}.png`) });
-    const closed = new Promise((r) => { app.once('close', r); });
-    await go.click().catch(() => {});
-    await closed;
+    say(`ready to update`);
+    go.click().catch(() => {});
+    await within('the app to make way for the new version', gone);
   });
   await wait('the update to go in', installed);
   await wait('the app to open again', running);

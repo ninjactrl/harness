@@ -30,4 +30,4 @@ SHOTS=shots screen node test/window.mjs "$app"
 echo '--- Phones'
 SHOTS=shots/phone screen node test/window.mjs
 echo '--- Updates'
-SHOTS=shots screen node test/update-linux.mjs
+SHOTS=shots screen timeout -k 10 600 node test/update-linux.mjs
