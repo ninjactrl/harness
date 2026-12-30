@@ -162,8 +162,8 @@ test('without Git, gh or Node.js on the computer, the app gets its own copies an
   console.log(out);
   assert.match(out, /hooks work[\s\S]*\d+\.\d+\.\d+[\s\S]*gh version 2\.108\.0[\s\S]*v24\.24\.0[\s\S]*Exit code 0/);
   // A made-up sign-in goes through the real credential manager and Windows, and comes back out.
-  const { file } = await g.git();
-  const manager = (args, input) => { const p = promisify(execFile)(file, ['credential-manager', ...args], { windowsHide: true }); p.child.stdin.end(input ?? ''); return p; };
+  const { file, env } = await g.git();
+  const manager = (args, input) => { const p = promisify(execFile)(file, ['credential-manager', ...args], { windowsHide: true, env: { ...process.env, ...env } }); p.child.stdin.end(input ?? ''); return p; };
   await manager(['store'], 'protocol=https\nhost=github.com\nusername=harness-test\npassword=gho_madeup123\n\n');
   t.after(() => manager(['github', 'logout', 'harness-test']).catch(() => {}));
   await g.refresh();
