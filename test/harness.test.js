@@ -415,6 +415,22 @@ test('Stop and errors leave waiting messages unsent, also after a restart', asyn
   assert.deepEqual(await fs.readdir(path.join(dataDir, 'images')), []);
 });
 
+test('messages queued at the same moment are all saved', async (t) => {
+  const { h, id, seen, dataDir } = await setup(t, [HANG]);
+  const job = h.send(id, 'a', NANO);
+  await until(() => seen.length === 1);
+  const texts = Array.from({ length: 20 }, (_, n) => `m${n}`);
+  await Promise.all(texts.map((text) => h.queue(id, text, NANO)));
+  h.stop(id);
+  await job;
+  const saved = JSON.parse(await fs.readFile(path.join(dataDir, 'chats', `${id}.json`), 'utf8'));
+  assert.deepEqual(saved.queue.map((q) => q.text).sort(), texts.sort());
+  // A save that was still waiting doesn't bring a deleted chat back.
+  const other = await h.createChat({});
+  await Promise.all([h.openFolder(other, dataDir), h.deleteChat(other)]);
+  assert.deepEqual(await fs.readdir(path.join(dataDir, 'chats')), [`${id}.json`]);
+});
+
 test('a job runs past 100 steps, pauses at a chosen limit, and pauses when it is stuck', async (t) => {
   const step = (n) => ({ calls: [['search_files', { text: `t${n}` }]] });
   const { h, id, seen, events } = await setup(t, [...Array.from({ length: 130 }, (_, n) => step(n)), { text: 'done' }, ...Array.from({ length: 100 }, (_, n) => step(n)), ...Array(6).fill(step(1)), { text: 'unstuck' }]);

@@ -2,6 +2,7 @@
 // Usage: node test/window.mjs [path to the built app]. It needs Playwright.
 import { zip } from './zip.mjs';
 import { fakePhone } from './open-push.mjs';
+import { standIn } from './stand-in.mjs';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import os from 'node:os';
@@ -68,10 +69,7 @@ await new Promise((r) => hub.listen(0, '127.0.0.1', r));
 hub.unref();
 // A stand-in for Git, so signing in can be tried without a real account.
 const bin = await fs.mkdtemp(path.join(os.tmpdir(), 'git-'));
-if (process.platform !== 'win32') {
-  await fs.copyFile('test/fake-git.mjs', path.join(bin, 'git.mjs'));
-  await fs.writeFile(path.join(bin, 'git'), `#!/bin/sh\nexec "${process.execPath}" "${path.join(bin, 'git.mjs')}" "$@"\n`, { mode: 0o755 });
-}
+await standIn(bin, 'git', await fs.readFile('test/fake-git.mjs', 'utf8'));
 const options = { env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, FAKE_GIT: bin, FAKE_SIGNIN: '1500', HARNESS_GITHUB: `http://127.0.0.1:${hub.address().port}`, HARNESS_DATA: data, HARNESS_UPDATER: new URL('fake-updater.mjs', import.meta.url).href, HARNESS_TUNNEL: path.join(path.dirname(fileURLToPath(import.meta.url)), 'fake-tunnel.mjs'), FAKE_LOG: path.join(data, 'tunnel.log') }, ...(built ? { executablePath: built, args: [] } : { executablePath: require('electron'), args: ['.', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] }) };
 let app = await _electron.launch(options);
 const errors = [];
@@ -150,28 +148,26 @@ async function phone() {
     if (shots) await p.screenshot({ path: path.join(shots, '15-phone-approve.png') });
     await p.getByRole('button', { name: 'Allow', exact: true }).click();
     await p.getByText('Ran it from your phone.').waitFor();
-    if (process.platform !== 'win32') {
-      await p.getByRole('button', { name: 'Chats' }).click();
-      await p.getByRole('button', { name: 'New chat in a repository' }).click();
-      await p.getByText('second/shop').waitFor();
-      if (shots) await p.screenshot({ path: path.join(shots, '31-phone-repos.png') });
-      await p.getByLabel('Search repositories').fill('web');
-      assert.equal(await p.locator('#repo-list .pick').count(), 1);
-      await p.locator('#repo-list .pick').click();
-      await p.getByText('Ready to work in website').waitFor();
-      if (shots) await p.screenshot({ path: path.join(shots, '32-phone-repo.png') });
-      // The switch for releases: a no leaves it off, a yes is saved.
-      const releases = p.getByRole('switch', { name: 'Test and release on GitHub' });
-      p.once('dialog', (d) => d.dismiss());
-      await releases.click();
-      assert.equal(await releases.isChecked(), false);
-      p.once('dialog', (d) => d.accept());
-      await releases.click();
-      await p.getByText('On for every chat in octo/website').waitFor();
-      assert.equal(await releases.isChecked(), true);
-      assert.deepEqual(JSON.parse(await fs.readFile(path.join(data, 'settings.json'), 'utf8')).releases, ['octo/website']);
-      if (shots) await p.screenshot({ path: path.join(shots, '38-phone-releases.png') });
-    }
+    await p.getByRole('button', { name: 'Chats' }).click();
+    await p.getByRole('button', { name: 'New chat in a repository' }).click();
+    await p.getByText('second/shop').waitFor();
+    if (shots) await p.screenshot({ path: path.join(shots, '31-phone-repos.png') });
+    await p.getByLabel('Search repositories').fill('web');
+    assert.equal(await p.locator('#repo-list .pick').count(), 1);
+    await p.locator('#repo-list .pick').click();
+    await p.getByText('Ready to work in website').waitFor();
+    if (shots) await p.screenshot({ path: path.join(shots, '32-phone-repo.png') });
+    // The switch for releases: a no leaves it off, a yes is saved.
+    const releases = p.getByRole('switch', { name: 'Test and release on GitHub' });
+    p.once('dialog', (d) => d.dismiss());
+    await releases.click();
+    assert.equal(await releases.isChecked(), false);
+    p.once('dialog', (d) => d.accept());
+    await releases.click();
+    await p.getByText('On for every chat in octo/website').waitFor();
+    assert.equal(await releases.isChecked(), true);
+    assert.deepEqual(JSON.parse(await fs.readFile(path.join(data, 'settings.json'), 'utf8')).releases, ['octo/website']);
+    if (shots) await p.screenshot({ path: path.join(shots, '38-phone-releases.png') });
     // The app is updated from the phone.
     await p.getByRole('button', { name: 'Chats' }).click();
     const look = p.locator('#look');
@@ -358,14 +354,12 @@ async function toolsAndModels() {
   await shot('25-about');
   await page.getByRole('button', { name: 'GitHub', exact: true }).click();
   await page.getByRole('heading', { name: 'GitHub', exact: true }).waitFor();
-  if (process.platform !== 'win32') {
-    await page.getByRole('button', { name: 'Sign in with GitHub' }).click();
-    await page.getByText('Approve the sign-in in your browser').waitFor();
-    await shot('28-github-wait');
-    await page.getByText('Signed in as octo').waitFor();
-    await page.getByRole('button', { name: 'Add another account' }).click();
-    await page.getByText('Models use the account you pick here').waitFor();
-  }
+  await page.getByRole('button', { name: 'Sign in with GitHub' }).click();
+  await page.getByText('Approve the sign-in in your browser').waitFor();
+  await shot('28-github-wait');
+  await page.getByText('Signed in as octo').waitFor();
+  await page.getByRole('button', { name: 'Add another account' }).click();
+  await page.getByText('Models use the account you pick here').waitFor();
   await shot('29-github');
   await page.getByRole('button', { name: 'Tools', exact: true }).click();
   await page.getByLabel('Command, web address or JSON config').fill(JSON.stringify({ mcpServers: { Demo: { command: process.execPath, args: [path.resolve('node_modules/@modelcontextprotocol/server-everything/dist/index.js')] } } }));

@@ -10,6 +10,8 @@ import { RECIPE, repoOf } from '../src/core/releases.js';
 
 const tmp = () => fs.mkdtemp(path.join(os.tmpdir(), 'harness-'));
 const lock = { available: () => true, encrypt: (s) => Buffer.from(s).toString('base64'), decrypt: (s) => Buffer.from(s, 'base64').toString() };
+/** GitHub runs a release's steps in bash. On Windows it comes with Git, where even the smallest copy has it under the name sh. */
+const bash = () => (process.platform === 'win32' ? path.resolve(execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim(), '../../../usr/bin/sh.exe') : 'bash');
 const NANO = { model: { provider: 'nano', id: 'cloud' } };
 
 async function repo(url) {
@@ -76,7 +78,7 @@ test('the switch counts for one repository, from a phone too, and stays after a 
   assert.equal(await told(one), false);
 });
 
-test('the workflow for new projects publishes a new version once, with its notes', { skip: process.platform === 'win32' }, async () => {
+test('the workflow for new projects publishes a new version once, with its notes', async () => {
   const flow = RECIPE.split('.github/workflows/windows.yml:\n\n')[1];
   assert.match(flow, /needs: build/);
   assert.match(flow, /GH_TOKEN: '\$\{\{ github\.token \}\}'/);
@@ -88,7 +90,9 @@ test('the workflow for new projects publishes a new version once, with its notes
   await fs.writeFile(path.join(dir, 'CHANGELOG.md'), '# Changes\r\n\r\n## 1.2.0\r\n\r\n- New button\r\n\r\n## 1.1.0\r\n\r\n- Old\r\n');
   // Stands in for gh: a version is out once it was made.
   await fs.writeFile(path.join(dir, 'gh'), '#!/bin/sh\nif [ "$2" = view ]; then test -f "out-$3"; else echo "$@" > "out-$3"; fi\n', { mode: 0o755 });
-  const run = () => execFileSync('bash', ['-e', '-c', script], { cwd: dir, encoding: 'utf8', stdio: 'pipe', env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, GITHUB_SHA: 'abc', GITHUB_REPOSITORY: 'octo/app' } });
+  await fs.writeFile(path.join(dir, 'step.sh'), script);
+  const shell = bash();
+  const run = () => execFileSync(shell, ['-e', 'step.sh'], { cwd: dir, encoding: 'utf8', stdio: 'pipe', env: { ...process.env, PATH: [dir, path.dirname(shell), process.env.PATH].join(path.delimiter), GITHUB_SHA: 'abc', GITHUB_REPOSITORY: 'octo/app' } });
   run();
   assert.match(await fs.readFile(path.join(dir, 'out-v1.2.0'), 'utf8'), /release create v1\.2\.0 app\/Setup\.exe --target abc --title app 1\.2\.0/);
   assert.equal((await fs.readFile(path.join(dir, 'notes.md'), 'utf8')).trim(), '- New button');

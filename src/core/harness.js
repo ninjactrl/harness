@@ -63,6 +63,7 @@ export class Harness {
   /** Folders whose jobs can't be undone as a whole, so the person hears it once. */
   #unsaved = new Set();
   #saving = Promise.resolve();
+  #chatSaves = new Map();
 
   /** lock: { available(), encrypt(text), decrypt(text) }. emit(event) tells the window what happened. */
   constructor({ dataDir, lock, emit = () => {}, fetch = globalThis.fetch, presets = PROVIDERS, open, shrink, watchBalances = false }) {
@@ -426,6 +427,7 @@ export class Harness {
     this.stop(id);
     await this.#running.get(id)?.done;
     this.#chats.delete(id);
+    await this.#chatSaves.get(id)?.catch(() => {});
     for (const f of (c?.messages ?? []).flatMap((m) => m.files ?? [])) await this.files.remove(f.id);
     for (const m of c?.messages ?? []) for (const i of [...m.images ?? [], ...(m.results ?? []).flatMap((r) => r.images ?? [])]) await fs.rm(this.#imageFile(i.id), { force: true });
     for (const m of c?.messages ?? []) for (const r of m.results ?? []) if (r.undo) await fs.rm(this.#undoFile(r.undo), { force: true });
@@ -436,7 +438,10 @@ export class Harness {
   async #saveChat(c) {
     if (!this.#chats.has(c.id)) return;
     c.updated = Date.now();
-    await writeJson(path.join(this.dataDir, 'chats', `${c.id}.json`), c);
+    // One at a time: Windows refuses to swap in a file while another save is doing the same.
+    const job = (this.#chatSaves.get(c.id) ?? Promise.resolve()).catch(() => {}).then(() => { if (this.#chats.has(c.id)) return writeJson(path.join(this.dataDir, 'chats', `${c.id}.json`), c); });
+    this.#chatSaves.set(c.id, job);
+    try { await job; } finally { if (this.#chatSaves.get(c.id) === job) this.#chatSaves.delete(c.id); }
   }
 
   /** Sets a chat's instructions and tools, and brings them up to date when a folder, server or plugin was added since. */

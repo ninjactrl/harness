@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 // Stands in for Git with its credential manager. FAKE_GIT is a folder that holds its accounts and a log.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 // Save points use Git for real.
 if (process.env.GIT_DIR) {
-  const mine = path.dirname(fileURLToPath(import.meta.url));
-  const PATH = process.env.PATH.split(path.delimiter).filter((p) => p !== mine).join(path.delimiter);
+  // Windows can write one folder in two ways, and finding itself again would never end.
+  const real = (p) => { try { return realpathSync.native(p); } catch { return p; } };
+  const mine = real(path.dirname(fileURLToPath(import.meta.url)));
+  const PATH = process.env.PATH.split(path.delimiter).filter((p) => real(p) !== mine).join(path.delimiter);
   process.exit(spawnSync('git', process.argv.slice(2), { stdio: 'inherit', env: { ...process.env, PATH } }).status ?? 1);
 }
 

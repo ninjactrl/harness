@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { GitHub } from '../src/core/github.js';
@@ -12,11 +11,12 @@ import { phoneCalls } from '../src/core/remote.js';
 import { Node } from '../src/core/node.js';
 import { runCommand } from '../src/core/tools.js';
 import { bareComputer } from './bare.mjs';
+import { standIn } from './stand-in.mjs';
 
 const windows = process.platform === 'win32';
 const tmp = () => fs.mkdtemp(path.join(os.tmpdir(), 'harness-'));
 const lock = { available: () => true, encrypt: (s) => Buffer.from(s).toString('base64'), decrypt: (s) => Buffer.from(s, 'base64').toString() };
-const until = async (fn) => { for (let i = 0; i < 400; i++) { if (fn()) return; await new Promise((r) => setTimeout(r, 20)); } assert.fail('waited too long'); };
+const until = async (fn) => { for (let i = 0; i < 400; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 20)); } assert.fail('waited too long'); };
 
 function setEnv(t, values) {
   for (const [k, v] of Object.entries(values)) { const before = process.env[k]; process.env[k] = v; t.after(() => { if (before === undefined) delete process.env[k]; else process.env[k] = before; }); }
@@ -36,9 +36,8 @@ async function setup(t, accounts = [], signIn = '0') {
   noKey(t);
   const bin = await tmp();
   const home = await tmp();
-  await fs.copyFile(fileURLToPath(new URL('fake-git.mjs', import.meta.url)), path.join(bin, 'git.mjs'));
-  await fs.writeFile(path.join(bin, 'git'), `#!/bin/sh\nexec "${process.execPath}" "${path.join(bin, 'git.mjs')}" "$@"\n`, { mode: 0o755 });
-  await fs.writeFile(path.join(bin, 'gh'), '#!/bin/sh\necho "key $GH_TOKEN"\n', { mode: 0o755 });
+  await standIn(bin, 'git', await fs.readFile(new URL('fake-git.mjs', import.meta.url), 'utf8'));
+  await standIn(bin, 'gh', 'console.log(`key ${process.env.GH_TOKEN ?? ""}`);\n');
   await fs.writeFile(path.join(home, 'accounts.json'), JSON.stringify(accounts));
   setEnv(t, { PATH: `${bin}${path.delimiter}${process.env.PATH}`, FAKE_GIT: home, FAKE_SIGNIN: signIn });
   let picked = null;
@@ -49,7 +48,7 @@ async function setup(t, accounts = [], signIn = '0') {
   return { g, asked, log: async () => (await fs.readFile(path.join(home, 'log'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l)) };
 }
 
-test('someone who already uses Git with GitHub is signed in from the start', { skip: windows }, async (t) => {
+test('someone who already uses Git with GitHub is signed in from the start', async (t) => {
   const { g, asked } = await setup(t, ['octo', 'other']);
   await g.refresh();
   assert.deepEqual([g.state().status, g.state().login], ['in', 'octo']);
@@ -63,8 +62,8 @@ test('someone who already uses Git with GitHub is signed in from the start', { s
   assert.doesNotMatch(JSON.stringify(g.state()), /gho_/);
 });
 
-test('signing in waits for the browser, uses the new account, and can be cancelled', { skip: windows }, async (t) => {
-  const { g } = await setup(t, ['octo'], '200');
+test('signing in waits for the browser, uses the new account, and can be cancelled', async (t) => {
+  const { g, log } = await setup(t, ['octo'], '200');
   await g.refresh();
   const job = g.signIn();
   await until(() => g.state().status === 'signin');
@@ -75,13 +74,14 @@ test('signing in waits for the browser, uses the new account, and can be cancell
   const stop = new AbortController();
   const again = g.signIn(stop.signal);
   await until(() => g.state().status === 'signin');
-  await new Promise((r) => setTimeout(r, 100));
+  // Cancelled once the sign-in is really waiting.
+  await until(async () => (await log()).filter((l) => l.args.includes('login')).length === 2);
   stop.abort();
   await assert.rejects(again, /Cancelled/);
   assert.deepEqual([g.state().status, g.state().error], ['in', null]);
 });
 
-test('commands get the account and a name for commits, only gh gets the key, and nobody sees it', { skip: windows }, async (t) => {
+test('commands get the account and a name for commits, only gh gets the key, and nobody sees it', async (t) => {
   const { g, log } = await setup(t, ['octo']);
   const folder = await tmp();
   const run = async (command) => runCommand(command, { ...await g.prepare(command, folder), folder });
@@ -91,10 +91,10 @@ test('commands get the account and a name for commits, only gh gets the key, and
   assert.partialDeepStrictEqual(push.config, { 'credential.https://github.com.helper': 'manager', 'credential.https://github.com.username': 'octo', 'user.name': 'The octo', 'user.email': '4+octo@users.noreply.github.com' });
   assert.equal(push.token, undefined);
   assert.equal((await run('gh auth token')).output, 'key [key]\n[Exit code 0]');
-  assert.equal((await run('echo "$GH_TOKEN" .github')).output, '.github\n[Exit code 0]');
+  assert.equal((await run(windows ? 'echo "$env:GH_TOKEN" .github' : 'echo "$GH_TOKEN" .github')).output, '.github\n[Exit code 0]');
 });
 
-test('several repositories are worked on side by side, each with its own account', { skip: windows }, async (t) => {
+test('several repositories are worked on side by side, each with its own account', async (t) => {
   const { g, log } = await setup(t, ['octo', 'other']);
   await g.refresh();
   const base = await tmp();
@@ -116,7 +116,7 @@ test('several repositories are worked on side by side, each with its own account
   for (const bad of ['app', 'a/..', '../b', '--upload-pack=x/y z', 'https://evil.example/a/b']) await assert.rejects(g.open(bad, null, base), /owner\/name/);
 });
 
-test('a phone opens a repository, also when the download outlasts its connection', { skip: windows }, async (t) => {
+test('a phone opens a repository, also when the download outlasts its connection', async (t) => {
   await setup(t, ['octo']);
   const h = new Harness({ dataDir: await tmp(), lock, fetch: async () => Response.json([]) });
   t.after(() => h.close());
@@ -131,7 +131,7 @@ test('a phone opens a repository, also when the download outlasts its connection
   assert.equal(h.state().chats.length, 1);
 });
 
-test('a model can ask to sign in, which always asks first', { skip: windows }, async (t) => {
+test('a model can ask to sign in, which always asks first', async (t) => {
   await setup(t, []);
   const events = [];
   const replies = [{ tool_calls: [{ index: 0, id: 'c1', function: { name: 'github_sign_in', arguments: '{}' } }] }, { content: 'ok' }];
