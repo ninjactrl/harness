@@ -39,6 +39,12 @@ A model that can see images can open PNG and JPEG files in the project folder, s
 
 Put a file called `AGENTS.md` in a project to tell models how it is built, tested and released, and what to leave alone. The app points them to it in every chat with that folder. It can't change permissions or skip your approval.
 
+## Rules for all chats
+
+Under **Settings**, **Rules**, write how you want models to work, such as "Always answer in Dutch" or "Ask me before you add a new package", and press **Save rules**. Every model gets them in every chat, old ones and chats on your phone too, from your next message. What you ask in a chat comes first. To stop using them, clear the box and save.
+
+You can only see and change the rules at the computer. They go along with your messages to the service you pick, so leave out passwords and keys. They can't change permissions or skip your approval, and how well a model keeps to them depends on the model.
+
 ## Images and model settings
 
 Services can list hundreds of models. Under **Settings**, **Models**, turn off the ones you don't use.

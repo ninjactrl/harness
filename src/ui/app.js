@@ -871,7 +871,29 @@ async function drawUpdates() {
 $('restart').onclick = restart;
 $('look').onclick = attempt(() => call('updateCheck'));
 
-const TABS = { services: 'Services', models: 'Models', tools: 'Tools', github: 'GitHub', phone: 'Phone', about: 'About' };
+const TABS = { services: 'Services', models: 'Models', rules: 'Rules', tools: 'Tools', github: 'GitHub', phone: 'Phone', about: 'About' };
+/** Rules that were typed but not saved yet, so changing pages or closing Settings doesn't lose them. */
+let typedRules = null;
+function rulesPage() {
+  const status = el('span', { className: 'status', role: 'status', textContent: typedRules === null ? '' : 'Not saved yet' });
+  const text = el('textarea', { id: 'rules', rows: 10, ariaLabel: 'Rules for all chats', placeholder: 'Always answer in Dutch.\nKeep answers short.\nAsk me before you add a new package.', value: typedRules ?? state.settings.rules });
+  text.oninput = () => { typedRules = text.value === state.settings.rules ? null : text.value; status.textContent = typedRules === null ? '' : 'Not saved yet'; };
+  const save = attempt(async (e) => {
+    e.preventDefault();
+    const sent = text.value;
+    await call('set', { rules: sent });
+    await refresh();
+    if (text.value !== sent) return;
+    typedRules = null;
+    text.value = state.settings.rules;
+    status.textContent = state.settings.rules ? 'Saved. They count from your next message.' : 'Saved. There are no rules now.';
+  });
+  return el('section', {}, el('h3', { textContent: 'Rules for all chats' }),
+    el('p', { textContent: 'Write down how you want models to work. Every model gets these rules in every chat, old ones too. What you ask in a chat comes first.' }),
+    el('form', { onsubmit: save }, text, el('div', { className: 'row' }, el('button', { className: 'primary', textContent: 'Save rules' }), status)),
+    el('p', { textContent: 'The rules go along with your messages to the service you pick, so don\'t put passwords or keys in them. How well a model keeps to them depends on the model.' }));
+}
+
 let tab = 'services';
 async function openSettings(to = 'services') { tab = to; await drawSettings(); $('settings-body').scrollTop = 0; if (!$('settings').open) $('settings').showModal(); }
 async function drawSettings() {
@@ -879,6 +901,7 @@ async function drawSettings() {
   const redo = (fn) => attempt(async (...a) => { await fn(...a); await drawSettings(); });
   $('tabs').replaceChildren(...Object.entries(TABS).map(([id, textContent]) => el('button', { textContent, ariaPressed: String(id === tab), onclick: attempt(() => openSettings(id)) })));
   if (tab === 'models') { $('settings-body').replaceChildren(el('section', { id: 'choices' })); return drawChoices(); }
+  if (tab === 'rules') return $('settings-body').replaceChildren(rulesPage());
   if (tab === 'tools') { $('settings-body').replaceChildren(...toolsPage(redo).filter(Boolean)); return drawServers(); }
   if (tab === 'about') { $('settings-body').replaceChildren(el('section', { id: 'updates' })); return drawUpdates(); }
   if (tab === 'github') { $('settings-body').replaceChildren(el('section', { id: 'github' })); return drawGitHub(); }

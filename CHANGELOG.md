@@ -1,5 +1,10 @@
 # What's new
 
+## 0.11.0
+
+- Set rules for all your chats. Under **Settings**, **Rules**, write how you want models to work, such as "Always answer in Dutch" or "Keep answers short".
+- Every model gets them in every chat, old ones and chats on your phone too, from your next message. What you ask in a chat comes first.
+
 ## 0.10.0
 
 - A new switch above chats in a GitHub repository: **Test and release on GitHub**. With it on, models finish and test each change, and GitHub tests it again on a real Windows computer, builds it and publishes it as a release. You only try finished releases.

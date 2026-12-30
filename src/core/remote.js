@@ -34,7 +34,8 @@ export function phoneCalls(harness, updates = () => null) {
   return {
     state: () => {
       const s = harness.state();
-      return { remote: true, folders: folders(), settings: s.settings, chats: s.chats, plugins: [], mcp: [], allowed: [], github: s.github, providers: s.providers.map(({ id, name, type, needsKey, hasKey }) => ({ id, name, type, needsKey, hasKey })) };
+      const { rules, ...settings } = s.settings;
+      return { remote: true, folders: folders(), settings, chats: s.chats, plugins: [], mcp: [], allowed: [], github: s.github, providers: s.providers.map(({ id, name, type, needsKey, hasKey }) => ({ id, name, type, needsKey, hasKey })) };
     },
     set: ({ model, effort, mode }) => harness.set({ model, effort, mode: safe(mode) }),
     update: () => updates()?.state() ?? { possible: false },

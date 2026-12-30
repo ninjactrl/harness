@@ -93,8 +93,9 @@ test('a code adds one phone, once, and other websites can\'t use that phone', as
 test('a phone can chat but can\'t reach keys, new folders or full access', async (t) => {
   const { harness, dataDir, join, as } = await online(t);
   await harness.setKey('nanogpt', 'nk-secret');
+  await harness.set({ rules: 'Private rule.' });
   const call = as(await join());
-  assert.doesNotMatch((await call('state')).text, /nk-secret|bmstc2VjcmV0|baseURL|pluginFolder/);
+  assert.doesNotMatch((await call('state')).text, /Private rule|nk-secret|bmstc2VjcmV0|baseURL|pluginFolder/);
   for (const name of ['setKey', 'setUrl', 'addProvider', 'openPlugins', 'pickFolder', 'phonePair', 'phoneOn', 'constructor', '__proto__']) assert.match((await call(name, 'nanogpt', 'x')).json().error, /only be done at the computer/, name);
   assert.match((await call('createChat', { folder: dataDir })).json().error, /on the computer first/);
   assert.match((await call('set', { mode: 'full' })).json().error, /Full access/);
@@ -105,7 +106,8 @@ test('a phone can chat but can\'t reach keys, new folders or full access', async
   assert.ok((await call('createChat', { folder: dataDir })).json().value);
   harness.needsKeys = () => true;
   assert.match((await call('approve', 'x', true)).json().error, /on your computer/);
-  await call('set', { mode: 'readonly' });
+  await call('set', { mode: 'readonly', rules: 'From the phone.' });
+  assert.equal(harness.state().settings.rules, 'Private rule.');
   assert.equal(harness.state().settings.mode, 'readonly');
 });
 

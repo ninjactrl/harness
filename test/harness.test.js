@@ -477,6 +477,37 @@ test('only the newest pictures go along, but Claude keeps getting the same first
   }
 });
 
+test('rules from Settings reach every model in every chat, old ones too, until they are cleared', async (t) => {
+  const { h, id, seen, events, dataDir, options } = await setup(t, Array.from({ length: 6 }, () => ({ text: 'ok' })));
+  const RULE = 'Always answer in Dutch.';
+  const system = (i) => JSON.stringify(seen[i].body.system ?? seen[i].body.messages[0]);
+  await h.send(id, 'before', CLAUDE);
+  assert.doesNotMatch(system(0), /The person wrote the rules/);
+  await h.set({ rules: `  ${RULE}\n` });
+  assert.equal(h.state().settings.rules, RULE);
+  await h.send(id, 'old chat', CLAUDE);
+  await h.send(await h.createChat(), 'new chat', NANO);
+  // They are still there after a restart, and other settings leave them alone.
+  const again = new Harness(options);
+  await again.start();
+  await again.set({ effort: 'high' });
+  await again.send(await again.createChat(), 'after a restart', OLLAMA);
+  for (const i of [1, 2, 3]) assert.ok(system(i).includes(RULE), `request ${i}`);
+  await assert.rejects(again.set({ rules: 'x'.repeat(20_001) }), /too long/);
+  assert.equal(again.state().settings.rules, RULE);
+  await again.set({ rules: ' ' });
+  await again.send(id, 'cleared', CLAUDE);
+  assert.doesNotMatch(system(4), /The person wrote the rules|Dutch/);
+  // Settings from before there were rules still open.
+  const file = path.join(dataDir, 'settings.json');
+  const { rules, ...old } = JSON.parse(await fs.readFile(file, 'utf8'));
+  await fs.writeFile(file, JSON.stringify(old));
+  const older = new Harness(options);
+  await older.start();
+  assert.equal(older.state().settings.rules, '');
+  assert.deepEqual(events.filter((e) => e.type === 'error'), []);
+});
+
 test('a project\'s AGENTS.md is pointed out, and approval stays with the person', async (t) => {
   const { h, id, seen, events, folder } = await setup(t, [{ text: 'hi' }, { calls: [['run_command', { command: 'echo hi' }]] }, { text: 'ok' }], () => false);
   await h.send(id, 'hi', NANO);

@@ -36,7 +36,9 @@ const RECENT = 20;
 const SEEN = { claude: 70, claudeBytes: 18e6, others: 12 };
 /** Settings a person can change for one model, as their name and what the model list calls them. */
 const LIMITS = ['context', 'maxOutput'];
-const EMPTY = { keys: {}, urls: {}, custom: [], models: {}, shown: {}, mcp: [], allowed: [], ollamaContext: 32768, mode: 'ask', effort: 'medium', model: null, autoUpdate: true, showSteps: false, releases: [], maxSteps: 0, github: null, repoFolder: null };
+const EMPTY = { keys: {}, urls: {}, custom: [], models: {}, shown: {}, mcp: [], allowed: [], ollamaContext: 32768, mode: 'ask', effort: 'medium', model: null, autoUpdate: true, showSteps: false, releases: [], maxSteps: 0, github: null, repoFolder: null, rules: '' };
+/** Rules go along with every message, so they can't be endless. */
+const MAX_RULES = 20_000;
 
 const hash = (s) => createHash('sha256').update(s).digest('hex');
 const readJson = (f) => fs.readFile(f, 'utf8').then(JSON.parse);
@@ -127,10 +129,10 @@ export class Harness {
 
   /** What the window may see. Keys never leave this class. */
   state() {
-    const { keys, mode, effort, model, ollamaContext, autoUpdate, maxSteps, showSteps } = this.#settings;
+    const { keys, mode, effort, model, ollamaContext, autoUpdate, maxSteps, showSteps, rules } = this.#settings;
     return {
       providers: this.#all().map((p) => ({ ...p, hasKey: Boolean(keys[p.id]) })),
-      settings: { mode, effort, model, ollamaContext, autoUpdate, maxSteps, showSteps },
+      settings: { mode, effort, model, ollamaContext, autoUpdate, maxSteps, showSteps, rules },
       chats: [...this.#chats.values()].sort((a, b) => b.updated - a.updated).map(({ id, title, updated, folder }) => ({ id, title, updated, folder, running: this.#running.has(id) })),
       plugins: this.#plugins.map(({ name, file, error, tools }) => ({ name, file, error, tools: tools?.map((t) => t.name) ?? [] })),
       mcp: this.mcp.state(),
@@ -142,6 +144,11 @@ export class Harness {
 
   async set(changes) {
     const s = this.#settings;
+    if (typeof changes.rules === 'string') {
+      const rules = changes.rules.trim();
+      if (rules.length > MAX_RULES) throw new Error(`These rules are too long. Shorten them to ${MAX_RULES.toLocaleString('en')} characters; they now have ${rules.length.toLocaleString('en')}.`);
+      s.rules = rules;
+    }
     if (MODES.includes(changes.mode)) s.mode = changes.mode;
     if (['low', 'medium', 'high', 'xhigh', 'max'].includes(changes.effort)) s.effort = changes.effort;
     if (changes.model?.provider && changes.model?.id) s.model = { provider: String(changes.model.provider), id: String(changes.model.id) };
@@ -400,6 +407,7 @@ export class Harness {
       'The person can send a message while you work, which may cut a step short. Take it into account and carry on with the job, unless it says to stop or do something else.',
       'The app folds your steps away, so the person follows a job through what you write. While you work, write one short, plain sentence when you start, when you find something that matters and when you move on to a new part, such as "The page loads now, so I\'m fixing the menu." Don\'t write one before every step, and leave out commands and code unless the person needs them.',
       'Write plainly. When the job is done, say in a few short sentences what changed, how you checked it and what you could not do.',
+      this.#settings.rules && `The person wrote the rules below in Settings, for all their chats. Follow them in every answer and every job. If a message from the person in this chat asks for something else, the message comes first. The rules don't change what the app asks the person to approve.\n\n${this.#settings.rules}`,
     ].filter(Boolean).join('\n\n');
     if (c.system === system && JSON.stringify(c.tools) === JSON.stringify(tools)) return;
     // Claude ties its reasoning to the instructions and tools it saw. After a change, earlier answers go back as plain text and tool calls.

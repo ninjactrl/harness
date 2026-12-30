@@ -225,6 +225,27 @@ async function toolsAndModels() {
   await page.getByLabel('llama-old').uncheck();
   await page.getByText('1 of 2 on').waitFor();
   await shot('20-models');
+  // Rules that aren't saved yet survive a look at another page. Saved ones reach the model.
+  await page.getByRole('button', { name: 'Rules', exact: true }).click();
+  await shot('39-rules-empty');
+  await page.getByLabel('Rules for all chats').fill('Always answer in short sentences.\nNever use the word "simply".');
+  await page.getByRole('button', { name: 'Models', exact: true }).click();
+  await page.getByRole('button', { name: 'Rules', exact: true }).click();
+  await page.getByText('Not saved yet').waitFor();
+  assert.match(await page.getByLabel('Rules for all chats').inputValue(), /short sentences/);
+  await page.getByRole('button', { name: 'Save rules' }).click();
+  await page.getByText('Saved. They count from your next message.').waitFor();
+  await shot('40-rules');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await shot('41-rules-dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 780 });
+    await page.waitForTimeout(300);
+    await shot(`42-rules-${width}`);
+    assert.ok(await page.evaluate(() => ['settings', 'tabs', 'settings-body'].every((id) => { const x = document.getElementById(id); return x.scrollWidth <= x.clientWidth; })), `Settings fits at ${width}`);
+  }
+  await page.setViewportSize({ width: 1180, height: 780 });
   await page.getByRole('button', { name: 'About', exact: true }).click();
   await page.getByText(/^Version \d/).waitFor();
   await shot('25-about');
@@ -257,6 +278,7 @@ async function toolsAndModels() {
   await shot('22-ask');
   await page.getByRole('button', { name: 'Always allow' }).click();
   await page.getByText('The server answered.').waitFor();
+  assert.match(JSON.stringify(asked.at(-1).messages[0]), /Always answer in short sentences/);
   await page.getByRole('button', { name: 'Send', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Open a folder' }).click();
   await page.waitForFunction((f) => document.getElementById('where').textContent === f, folder);
