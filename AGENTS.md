@@ -44,7 +44,7 @@ A new call from the window goes in the list in `main.js`. A phone can only make 
 
 ## Look and wording
 
-- Navy and green, light and dark, with the `ctrl` key as the icon. Colours are the variables at the top of `style.css`.
+- Navy and green, light and dark, with the ninja chat bubble as the icon. `build/icon.svg` is the original, and `node build/icons.mjs` makes every size from it. Colours are the variables at the top of `style.css`.
 - Calm screens. On a phone (320 to 430 pixels wide) nothing may overlap, scroll sideways or crowd the bottom.
 - Short, plain words that someone who doesn't program understands. Say what happened and what to do next.
 

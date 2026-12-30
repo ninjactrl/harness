@@ -6,5 +6,9 @@
   "display": "standalone",
   "background_color": "#071c40",
   "theme_color": "#071c40",
-  "icons": [{ "src": "/logo.png", "sizes": "128x128", "type": "image/png" }]
+  "icons": [
+    { "src": "/logo.png", "sizes": "256x256", "type": "image/png" },
+    { "src": "/phone-icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/phone-icon.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
 }

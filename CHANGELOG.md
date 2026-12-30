@@ -1,5 +1,10 @@
 # What's new
 
+## 1.1.1
+
+- The app has its own icon: a green chat bubble with ninja eyes. It is on the app, the installer, by the clock, in notifications and on your phone's home screen.
+- If the app is already on your phone's home screen, the old icon can stay there. On an iPhone, removing the app and adding it again means linking it again with a new code.
+
 ## 1.1.0
 
 - Undo a whole job. When a job changed files, **Undo job** below it puts them all back in one tap, including what commands changed, deleted or made. **Bring it back** reverses that. It works from your phone too.

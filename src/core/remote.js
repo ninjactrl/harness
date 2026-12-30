@@ -11,7 +11,7 @@ const TUNNEL = {
   url: 'https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-windows-amd64.exe',
   sha256: '6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264',
 };
-const PAGES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/remote.js': ['remote.js', 'text/javascript'], '/markdown.js': ['markdown.js', 'text/javascript'], '/notify.js': ['notify.js', 'text/javascript'], '/sw.js': ['sw.js', 'text/javascript'], '/manifest.json': ['manifest.json', 'application/manifest+json'], '/style.css': ['style.css', 'text/css'], '/logo.png': ['logo.png', 'image/png'], '/wordmark.png': ['wordmark.png', 'image/png'] };
+const PAGES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/remote.js': ['remote.js', 'text/javascript'], '/markdown.js': ['markdown.js', 'text/javascript'], '/notify.js': ['notify.js', 'text/javascript'], '/sw.js': ['sw.js', 'text/javascript'], '/manifest.json': ['manifest.json', 'application/manifest+json'], '/style.css': ['style.css', 'text/css'], '/logo.png': ['logo.png', 'image/png'], '/touch-icon.png': ['touch-icon.png', 'image/png'], '/phone-icon.png': ['phone-icon.png', 'image/png'], '/wordmark.png': ['wordmark.png', 'image/png'] };
 const COOKIE = '__Host-harness';
 const PAIR_MINUTES = 10;
 const MAX_BODY = 60e6;

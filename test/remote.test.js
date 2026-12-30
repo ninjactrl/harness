@@ -77,6 +77,21 @@ test('a stranger gets the page and nothing else', async (t) => {
   assert.equal(remote.state().devices.length, 0);
 });
 
+test('phones get an icon that fills their home screen', async (t) => {
+  const { visit } = await online(t);
+  const page = (await visit('/')).text;
+  assert.match(page, /rel="apple-touch-icon" sizes="180x180" href="touch-icon\.png"/);
+  const manifest = JSON.parse((await visit('/manifest.json')).text);
+  for (const [src, sizes] of [['/touch-icon.png', '180x180'], ...manifest.icons.map((i) => [i.src, i.sizes])]) {
+    const res = await visit(src);
+    assert.deepEqual([res.status, res.headers['content-type']], [200, 'image/png'], src);
+    const file = await fs.readFile(path.join(here, '..', 'src', 'ui', src));
+    assert.equal(`${file.readUInt32BE(16)}x${file.readUInt32BE(20)}`, sizes, src);
+    // An iPhone paints see-through parts black, so its icon has none: colour type 2 is without transparency.
+    if (src !== '/logo.png') assert.equal(file[25], 2, src);
+  }
+});
+
 test('a code adds one phone, once, and other websites can\'t use that phone', async (t) => {
   const { visit, remote, as } = await online(t);
   const secret = remote.pair().split('#')[1];
