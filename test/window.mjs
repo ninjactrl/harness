@@ -152,7 +152,7 @@ async function phone() {
     await p.locator('#pics').getByText('2 files').waitFor();
     await p.waitForFunction(() => !document.getElementById('toast').textContent);
     if (shots) await p.screenshot({ path: path.join(shots, '35-phone-files.png') });
-    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.getElementById('pics').offsetHeight <= 60));
     for (let n = 2; n; n--) await p.locator('#pics button').first().click();
     await tidy(p, '17-phone-idle', 125);
     await p.getByLabel('Message').fill('Do a long job');
