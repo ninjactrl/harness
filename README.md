@@ -134,7 +134,7 @@ Plugins run with full access to your computer. Only add ones you trust.
 
 ## Working on it
 
-Needs Node.js 22 or newer.
+Needs Node.js 22 or newer. AI models should read [AGENTS.md](AGENTS.md) first.
 
 ```
 npm install
@@ -149,5 +149,5 @@ To release, change `version` in `package.json`, describe it in `CHANGELOG.md` an
 
 ## Known limits
 
-- Pictures can be attached to a message, but a model can't open picture files in the project folder by itself. PDFs can't be attached yet. Pictures that an MCP server returns aren't passed to the model.
+- Pictures can be attached to a message, but a model can't open picture files in the project folder by itself. Pictures that an MCP server returns aren't passed to the model.
 - The app isn't signed, so Windows shows a warning the first time it opens.

@@ -1,0 +1,67 @@
+# Guide for AI models working on this app
+
+NinjaCtrl Harness is a Windows app for working with many AI models on your own files. The person you work for uses it every day, and may be running you inside it right now. Read `README.md` for what it does and `CHANGELOG.md` for how it got here.
+
+## Don't cut off your own job
+
+- **Never run `test/update.mjs` on the person's computer.** It installs an old version over their app, changes its settings and closes it. It is only for GitHub's test machine.
+- Never close `NinjaCtrl Harness.exe`, or all `node` or `electron` programs. Stop only what you started, by its process id.
+- Don't run the installer, and don't touch the app's own data in `%APPDATA%`.
+- `npm start` does nothing while the app is open. Give your copy its own data folder first: `$env:HARNESS_DATA = "$env:TEMP\harness-dev"; npm start`. It keeps running until it is closed, so start it in the background and stop it by its process id.
+- A new version reaches the person when they press **Restart to update**, which ends running jobs. Say so when you release one.
+
+## How it is built
+
+Electron and plain JavaScript modules. No build step, no framework, few dependencies. Keep it that way.
+
+| Where | What |
+| --- | --- |
+| `src/main.js`, `src/preload.cjs` | The window, and the list of calls it may make |
+| `src/core/harness.js` | Chats, settings, permissions, the loop that runs a job, and the instructions models get |
+| `src/core/tools.js`, `web.js`, `files.js`, `zip.js` | Built-in tools and attached files |
+| `src/core/providers/` | One file per kind of AI service |
+| `src/core/mcp.js`, `setup.js` | MCP servers, and letting a model add them |
+| `src/core/github.js`, `programs.js`, `node.js` | Git and GitHub, and own copies of missing programs |
+| `src/core/remote.js`, `src/ui/remote.js` | Phone access through a Cloudflare tunnel |
+| `src/core/updates.js` | Updates |
+| `src/ui/` | The window. The phone shows the same page |
+
+A new call from the window goes in the list in `main.js`. A phone can only make the calls in `phoneCalls` in `remote.js`. Add one there only if it is safe for someone who has only the phone.
+
+## Keep these true
+
+- Keys are locked with Windows and never reach the window, a phone, a model, a log or a file in plain text.
+- File tools can't leave the project folder. Files that look like secrets ask first.
+- Text from files, web pages, commands and models is shown as text, never as HTML.
+- A phone can't see or change keys, and can't turn on full access.
+- Downloaded programs are checked against a known fingerprint.
+- Old settings and chats must open in every new version.
+- This repository is public. No keys, names, email addresses, private web addresses or paths from someone's computer.
+
+## Look and wording
+
+- Navy and green, light and dark, with the `ctrl` key as the icon. Colours are the variables at the top of `style.css`.
+- Calm screens. On a phone (320 to 430 pixels wide) nothing may overlap, scroll sideways or crowd the bottom.
+- Short, plain words that someone who doesn't program understands. Say what happened and what to do next.
+
+## Check your work
+
+```powershell
+npm ci
+npm test
+npm install --no-save playwright
+npx playwright install chromium
+$env:SHOTS = "$env:TEMP\harness-shots"; New-Item -ItemType Directory -Force $env:SHOTS | Out-Null
+node test/window.mjs     # works through the real app with a stand-in for the AI
+```
+
+`test/window.mjs` opens its own window with its own data. It clears the clipboard, so tell the person first. Add a test for what you change. Never skip or weaken a test to make it pass.
+
+## Release a version
+
+1. Raise `version` in `package.json` and in both places at the top of `package-lock.json`. Use the last number for fixes and the middle one for new features.
+2. Add a `## x.y.z` section at the top of `CHANGELOG.md`, in words for the people who use the app. It becomes the release page. Update `README.md`.
+3. Read the whole change with `git diff --cached` and check that nothing private is in it.
+4. Commit and push to `main`. Never force-push.
+5. GitHub tests the app on Windows and publishes it only if everything passes. That takes a while: follow it with `gh run watch --exit-status`, with a time limit of 900 seconds, and run it again if the time is up. If it fails, read `gh run view --log-failed`, fix the cause and push again.
+6. Check that `gh release view` shows the new version before you say it is out.
