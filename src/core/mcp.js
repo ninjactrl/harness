@@ -3,7 +3,8 @@ import http from 'node:http';
 import { Client, SSEClientTransport, StreamableHTTPClientTransport, UnauthorizedError } from '@modelcontextprotocol/client';
 import { StdioClientTransport, getDefaultEnvironment } from '@modelcontextprotocol/client/stdio';
 import path from 'node:path';
-import { needsNode, which } from './node.js';
+import { needsNode } from './node.js';
+import { which } from './programs.js';
 import { clip, stopTree } from './tools.js';
 
 const NAME = 'NinjaCtrl Harness';

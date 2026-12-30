@@ -1,5 +1,12 @@
 # What's new
 
+## 0.7.0
+
+- **Settings**, **GitHub** signs you in with your browser. If Git on your computer already uses GitHub, you're signed in from the start.
+- Models can push, open pull requests, make releases, and start and follow GitHub Actions.
+- Download a repository and open it in a chat from the same page.
+- The app gets its own Git, GitHub command-line program and Node.js when a command needs them and your computer has none.
+
 ## 0.6.1
 
 - On a phone, the message box and its buttons take up far less room. The box grows as you type, and everything else fits on one row.

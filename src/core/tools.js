@@ -55,16 +55,23 @@ export function stopTree(child) {
   else { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ } }
 }
 
-export function runCommand(command, { folder, signal, seconds = 120 }) {
+/** env adds variables, folders go first on the path, and hide lists keys to keep out of the output. */
+export function runCommand(command, { folder, signal, seconds = 120, env = {}, folders = [], hide = [], notes = [] }) {
   return new Promise((resolve, reject) => {
     const windows = process.platform === 'win32';
+    const all = { ...process.env, ...env };
+    if (folders.length) {
+      // Windows calls it Path, and a second spelling would hide the first.
+      for (const k of Object.keys(all)) if (/^path$/i.test(k)) delete all[k];
+      all.PATH = [...folders, process.env.PATH].join(path.delimiter);
+    }
     const child = windows
       // The command travels in a variable, so nothing needs quoting. -EncodedCommand would turn error messages into XML.
       ? spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '$c=$env:HARNESS_COMMAND; $env:HARNESS_COMMAND=$null; . ([scriptblock]::Create($c))'], {
         cwd: folder, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...process.env, HARNESS_COMMAND: `$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $global:LASTEXITCODE=0\n${command}\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }; exit $LASTEXITCODE` },
+        env: { ...all, HARNESS_COMMAND: `$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $global:LASTEXITCODE=0\n${command}\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }; exit $LASTEXITCODE` },
       })
-      : spawn('/bin/sh', ['-c', command], { cwd: folder, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      : spawn('/bin/sh', ['-c', command], { cwd: folder, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: all });
     let out = '';
     let why = '';
     const add = (d) => { out += d; if (out.length > MAX_OUTPUT * 20) out = out.slice(0, MAX_OUTPUT) + out.slice(-MAX_OUTPUT * 10); };
@@ -79,7 +86,8 @@ export function runCommand(command, { folder, signal, seconds = 120 }) {
     child.on('close', (code) => {
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
-      resolve({ output: `${clip(out.trim())}\n[${why || `Exit code ${code}`}]`.trim(), error: Boolean(why) || code !== 0 });
+      for (const key of hide) out = out.replaceAll(key, '[key]');
+      resolve({ output: `${[...notes, clip(out.trim())].join('\n')}\n[${why || `Exit code ${code}`}]`.trim(), error: Boolean(why) || code !== 0 });
     });
   });
 }
@@ -162,7 +170,7 @@ export const TOOLS = [
     name: 'run_command', kind: 'command',
     description: `Run a ${process.platform === 'win32' ? 'Windows PowerShell' : 'shell'} command in the project folder and return what it prints. It cannot answer questions, so pass flags that avoid prompts.`,
     input_schema: schema({ command: str('The command.'), seconds: { type: 'integer', description: 'Time limit, up to 900. The default is 120.' } }, ['command']),
-    run: ({ command, seconds = 120 }, { folder, signal }) => runCommand(command, { folder, signal, seconds: Math.min(Math.max(seconds, 1), 900) }),
+    run: async ({ command, seconds = 120 }, { folder, signal, prepare }) => runCommand(command, { ...await prepare?.(command), folder, signal, seconds: Math.min(Math.max(seconds, 1), 900) }),
   },
 ];
 

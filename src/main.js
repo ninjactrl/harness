@@ -52,6 +52,14 @@ const calls = {
   mcpRetry: (id) => { harness.mcp.retry(id); },
   // Signing in waits for the person in their browser.
   mcpSignIn: (id) => { harness.mcp.signIn(id).catch((err) => { if (err.message !== 'Cancelled.') tell({ type: 'mcp', error: err.message }); }); },
+  github: () => harness.github.state(),
+  // Signing in waits for the person in their browser, so its progress arrives as events.
+  githubSignIn: () => { harness.github.signIn().catch(() => {}); },
+  githubCancel: () => harness.github.cancel(),
+  githubSignOut: (login) => harness.github.signOut(login),
+  githubUse: (login) => harness.github.use(login),
+  githubRepos: () => harness.github.repos(),
+  githubClone: (repo, parent) => harness.github.clone(repo, parent),
   undo: (chat, id) => harness.undo(chat, id),
   pickFolder: async () => (await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] })).filePaths[0] ?? null,
   update: () => updates.state(),

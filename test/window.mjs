@@ -51,7 +51,13 @@ const server = http.createServer(async (req, res) => {
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 
-const options = { env: { ...process.env, HARNESS_DATA: data, HARNESS_TUNNEL: path.join(path.dirname(fileURLToPath(import.meta.url)), 'fake-tunnel.mjs'), FAKE_LOG: path.join(data, 'tunnel.log') }, ...(built ? { executablePath: built, args: [] } : { executablePath: require('electron'), args: ['.', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] }) };
+// A stand-in for Git, so signing in can be tried without a real account.
+const bin = await fs.mkdtemp(path.join(os.tmpdir(), 'git-'));
+if (process.platform !== 'win32') {
+  await fs.copyFile('test/fake-git.mjs', path.join(bin, 'git.mjs'));
+  await fs.writeFile(path.join(bin, 'git'), `#!/bin/sh\nexec "${process.execPath}" "${path.join(bin, 'git.mjs')}" "$@"\n`, { mode: 0o755 });
+}
+const options = { env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, FAKE_GIT: bin, FAKE_SIGNIN: '1500', HARNESS_DATA: data, HARNESS_TUNNEL: path.join(path.dirname(fileURLToPath(import.meta.url)), 'fake-tunnel.mjs'), FAKE_LOG: path.join(data, 'tunnel.log') }, ...(built ? { executablePath: built, args: [] } : { executablePath: require('electron'), args: ['.', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] }) };
 let app = await _electron.launch(options);
 const errors = [];
 let page = await app.firstWindow();
@@ -175,6 +181,17 @@ async function toolsAndModels() {
   await page.getByRole('button', { name: 'About', exact: true }).click();
   await page.getByText(/^Version \d/).waitFor();
   await shot('25-about');
+  await page.getByRole('button', { name: 'GitHub', exact: true }).click();
+  await page.getByRole('heading', { name: 'GitHub', exact: true }).waitFor();
+  if (process.platform !== 'win32') {
+    await page.getByRole('button', { name: 'Sign in with GitHub' }).click();
+    await page.getByText('Approve the sign-in in your browser').waitFor();
+    await shot('28-github-wait');
+    await page.getByText('Signed in as octo').waitFor();
+    await page.getByRole('button', { name: 'Add another account' }).click();
+    await page.getByText('Models use the account you pick here').waitFor();
+  }
+  await shot('29-github');
   await page.getByRole('button', { name: 'Tools', exact: true }).click();
   await page.getByLabel('Command, web address or JSON config').fill(JSON.stringify({ mcpServers: { Demo: { command: process.execPath, args: [path.resolve('node_modules/@modelcontextprotocol/server-everything/dist/index.js')] } } }));
   await page.getByRole('button', { name: 'Add server' }).click();

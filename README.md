@@ -69,6 +69,16 @@ The app can give itself a web address on your own domain, through a [Cloudflare 
 - The computer must be on, awake and signed in to Windows.
 - The app downloads Cloudflare's `cloudflared` program the first time and checks it against a known fingerprint.
 
+## GitHub
+
+Under **Settings**, **GitHub**, press **Sign in with GitHub** and approve it in your browser. If Git on your computer already uses GitHub, you are signed in from the start. With several accounts, pick the one models should use.
+
+In a chat with a folder, a model can then push, open pull requests, make releases, and start and follow GitHub Actions. These are commands, so the app asks first unless you chose full access. **Work on a repository** downloads one and opens it in a new chat.
+
+Signing in uses [Git Credential Manager](https://github.com/git-ecosystem/git-credential-manager), which comes with Git for Windows and keeps the sign-in in Windows Credential Manager. Signing out here also signs out other programs that use Git. Only commands that use GitHub's `gh` are given the key, and it is removed from what the model sees. A model with full access can still do anything your account can, so choose that with care.
+
+If Git, `gh` or Node.js is missing, the app downloads its own copy when a command needs it and checks it against a known fingerprint. The copies work only inside the app.
+
 ## While a model works
 
 You can keep typing. **Queue** puts your message in line, and it goes in when the current answer is done. **Send now** beside a waiting message cuts the current step short, a running command included, and sends it straight away. **Stop** ends the job and leaves waiting messages unsent.
@@ -120,7 +130,7 @@ npm test         # test the engine
 npm run dist     # build the Windows installer, on Windows
 ```
 
-`src/core` is the engine, `src/core/providers` has one file per kind of service, `src/core/mcp.js` connects MCP servers, `src/core/setup.js` lets a model add them, `src/core/remote.js` is phone access, `src/core/updates.js` fetches new versions, and `src/ui` is the window.
+`src/core` is the engine, `src/core/providers` has one file per kind of service, `src/core/github.js` handles Git and GitHub, `src/core/mcp.js` connects MCP servers, `src/core/setup.js` lets a model add them, `src/core/remote.js` is phone access, `src/core/updates.js` fetches new versions, and `src/ui` is the window.
 
 To release, change `version` in `package.json`, describe it in `CHANGELOG.md` and push to `main`. GitHub tests the app on Windows and publishes it under **Releases**.
 

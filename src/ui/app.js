@@ -180,6 +180,7 @@ const LABEL = {
   write_file: (i) => ['Write', i.path], edit_file: (i) => ['Edit', i.path], run_command: (i) => ['Run', i.command],
   read_web_page: (i) => ['Read page', i.url],
   find_mcp_servers: (i) => ['Looked for MCP servers', i.query], list_mcp_servers: () => ['Checked your MCP servers', ''],
+  github_sign_in: () => ['Sign in to GitHub', ''],
   add_mcp_server: (i) => ['Add MCP server', i.name], remove_mcp_server: (i) => ['Remove MCP server', i.name],
 };
 /** Tools of MCP servers are called server__tool. */
@@ -249,7 +250,7 @@ function showAsk(e) {
     e.warning && el('p', { className: 'warn', textContent: e.warning }),
     e.change && changes(e.change),
     input && el('pre', { textContent: input }),
-    el('p', { textContent: e.change ? 'Make this change?' : command ? 'Run this command? Commands can reach beyond the project folder.' : e.server ? `Let ${e.server} do this?` : e.call.name === 'read_web_page' ? 'Open this web page?' : e.call.name === 'remove_mcp_server' ? 'Remove this server and its saved keys from the app?' : e.kind === 'command' ? 'Run this plugin tool?' : 'Allow this?' }),
+    el('p', { textContent: e.change ? 'Make this change?' : command ? 'Run this command? Commands can reach beyond the project folder.' : e.server ? `Let ${e.server} do this?` : e.call.name === 'read_web_page' ? 'Open this web page?' : e.call.name === 'github_sign_in' ? 'Sign in to GitHub? The browser opens on your computer, and models can then use your repositories in chats with a folder.' : e.call.name === 'remove_mcp_server' ? 'Remove this server and its saved keys from the app?' : e.kind === 'command' ? 'Run this plugin tool?' : 'Allow this?' }),
     el('div', { className: 'row' }, el('button', { className: 'primary', textContent: 'Allow', onclick: answer(true) }), e.always && !state.remote && el('button', { className: 'quiet', textContent: 'Always allow', title: 'Stop asking for this tool, in every chat', onclick: answer(true, true) }), el('button', { className: 'quiet', textContent: 'Don\'t allow', onclick: answer(false) }))));
   card.scrollIntoView({ block: 'nearest' });
 }
@@ -279,6 +280,7 @@ function paint() {
 window.harness.onEvent((e) => {
   if (e.type === 'phone') { if (e.error) toast(e.error); if ($('settings').open) drawPhone(); return; }
   if (e.type === 'update') { attempt(drawUpdates)(); return; }
+  if (e.type === 'github') { if ($('settings').open) attempt(drawGitHub)(); return; }
   if (e.type === 'mcp') { if (e.error) toast(e.error); if ($('settings').open) attempt(drawServers)(); return; }
   // The phone was asleep or out of reach, so show what happened meanwhile.
   if (e.type === 'back') { attempt(() => (chatId ? openChat(chatId) : refresh()))(); return; }
@@ -617,6 +619,50 @@ function toolsPage(redo) {
   ];
 }
 
+// ---- GitHub
+
+let repos = null;
+async function drawGitHub() {
+  const g = await call('github');
+  const box = document.getElementById('github');
+  if (!box) return;
+  const parts = [el('h3', { textContent: 'GitHub' }), el('p', { textContent: 'Lets models push code, open pull requests, make releases and run GitHub Actions, in chats with a folder. If Git isn\'t on this computer, the app gets its own copy.' })];
+  if (g.error) parts.push(el('p', { className: 'warn', textContent: g.error }));
+  if (g.status === 'getting' || g.status === 'signin') {
+    parts.push(el('p', { role: 'status', textContent: g.status === 'getting' ? 'Getting Git ready. The first time can take a minute.' : 'Approve the sign-in in your browser, then come back here.' }),
+      el('div', { className: 'row' }, el('button', { className: 'quiet', textContent: 'Cancel', onclick: attempt(() => call('githubCancel')) })));
+    return box.replaceChildren(...parts);
+  }
+  const many = g.accounts.length > 1;
+  for (const a of g.accounts) {
+    parts.push(el('div', { className: 'row device' },
+      many ? el('label', { className: 'choice' }, el('input', { type: 'radio', name: 'github-account', checked: a === g.login, onchange: attempt(async () => { repos = null; await call('githubUse', a); }) }), a) : el('span', { textContent: `Signed in as ${a}` }),
+      el('button', { type: 'button', className: 'quiet', textContent: 'Sign out', ariaLabel: `Sign out ${a}`, onclick: attempt(async () => { if (confirm(`Sign ${a} out? Git on this computer uses the same sign-in, so other programs are signed out too.`)) { repos = null; await call('githubSignOut', a); } }) })));
+  }
+  if (many) parts.push(el('p', { className: 'status', textContent: 'Models use the account you pick here.' }));
+  parts.push(el('div', { className: 'row' }, el('button', { className: g.login ? 'quiet' : 'primary', textContent: g.login ? 'Add another account' : 'Sign in with GitHub', onclick: attempt(() => { repos = null; return call('githubSignIn'); }) })));
+  if (g.login) {
+    const name = el('input', { placeholder: 'owner/name', ariaLabel: 'Repository', spellcheck: false, autocomplete: 'off' });
+    name.setAttribute('list', 'repo-list');
+    const list = el('datalist', { id: 'repo-list' });
+    const say = el('p', { className: 'status', role: 'status' });
+    const button = el('button', { className: 'primary', textContent: 'Download and open' });
+    const fill = () => list.replaceChildren(...repos.map((r) => el('option', { value: r.name, textContent: r.private ? 'Private' : 'Public' })));
+    if (repos) fill(); else call('githubRepos').then((r) => { repos = r; fill(); }, (err) => { say.textContent = err.message; });
+    parts.push(el('section', { className: 'repo' }, el('h3', { textContent: 'Work on a repository' }), el('p', { textContent: 'Pick one, then a folder to put it in. It opens in a new chat.' }),
+      el('form', { className: 'row', onsubmit: attempt(async (e) => {
+        e.preventDefault();
+        if (!name.value.trim()) return;
+        const parent = await call('pickFolder');
+        if (!parent) return;
+        button.disabled = true;
+        say.textContent = 'Downloading';
+        try { const folder = await call('githubClone', name.value, parent); $('settings').close(); await newChat(folder); } finally { button.disabled = false; say.textContent = ''; }
+      }) }, name, list, button), say));
+  }
+  box.replaceChildren(...parts);
+}
+
 // ---- updates
 
 const restart = attempt(async () => {
@@ -643,7 +689,7 @@ async function drawUpdates() {
 }
 $('restart').onclick = restart;
 
-const TABS = { services: 'Services', models: 'Models', tools: 'Tools', phone: 'Phone', about: 'About' };
+const TABS = { services: 'Services', models: 'Models', tools: 'Tools', github: 'GitHub', phone: 'Phone', about: 'About' };
 let tab = 'services';
 async function openSettings(to = 'services') { tab = to; await drawSettings(); $('settings-body').scrollTop = 0; if (!$('settings').open) $('settings').showModal(); }
 async function drawSettings() {
@@ -653,6 +699,7 @@ async function drawSettings() {
   if (tab === 'models') { $('settings-body').replaceChildren(el('section', { id: 'choices' })); return drawChoices(); }
   if (tab === 'tools') { $('settings-body').replaceChildren(...toolsPage(redo).filter(Boolean)); return drawServers(); }
   if (tab === 'about') { $('settings-body').replaceChildren(el('section', { id: 'updates' })); return drawUpdates(); }
+  if (tab === 'github') { $('settings-body').replaceChildren(el('section', { id: 'github' })); return drawGitHub(); }
   if (tab === 'phone') { $('settings-body').replaceChildren(el('section', { id: 'phone' })); return drawPhone(); }
   const services = state.providers.map((p) => {
     const status = el('p', { className: 'status', textContent: p.hasKey ? 'Key saved' : p.needsKey ? 'No key yet' : 'No key needed' });
