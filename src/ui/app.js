@@ -43,9 +43,29 @@ async function refresh() {
   showModel();
 }
 
+/** Phones and narrow windows have one slim row of controls, so its names are short there. */
+const narrow = matchMedia('(max-width:700px)');
+function fitComposer() {
+  for (const o of $('mode').options) { o.dataset.long ??= o.textContent; o.textContent = narrow.matches ? o.dataset.short : o.dataset.long; }
+  $('input').rows = narrow.matches ? 1 : 2;
+  $('input').placeholder = narrow.matches ? 'Ask or describe a job' : 'Ask a question or describe a job';
+  if (state) showModel();
+  fitInput();
+}
+narrow.addEventListener('change', fitComposer);
+/** Lets the message box grow with its text on a phone, and offers Queue once there is something to queue. */
+function fitInput() {
+  $('composer').classList.toggle('blank', !$('input').value.trim() && !pics.length);
+  $('input').style.height = '';
+  if (narrow.matches) $('input').style.height = `${$('input').scrollHeight + 2}px`;
+}
+$('input').addEventListener('input', fitInput);
+
 function showModel() {
   const m = state.settings.model;
-  $('model').textContent = m ? `${state.providers.find((p) => p.id === m.provider)?.name ?? 'Unknown'}: ${m.id}` : 'Pick a model';
+  const full = m ? `${state.providers.find((p) => p.id === m.provider)?.name ?? 'Unknown'}: ${m.id}` : 'Pick a model';
+  $('model').textContent = m && narrow.matches ? m.id.split('/').at(-1) : full;
+  $('model').title = full;
   $('effort-box').hidden = m?.provider !== 'claude';
 }
 
@@ -104,6 +124,7 @@ const showUsage = () => { const u = chat.usage; $('usage').textContent = u.input
 
 function setRunning(on) {
   $('stop').hidden = !on;
+  $('composer').classList.toggle('running', on);
   $('send').textContent = on ? 'Queue' : 'Send';
   $('send').title = on ? 'Goes in when the current answer is done' : '';
   drawQueue();
@@ -322,6 +343,7 @@ $('new-plain').onclick = attempt(() => newChat(null));
 // ---- images
 
 function drawPics() {
+  fitInput();
   $('pics').hidden = !pics.length;
   $('pics').replaceChildren(...pics.map((p) => el('li', {}, el('img', { src: p.url, alt: p.name }), el('button', { type: 'button', title: 'Remove', ariaLabel: `Remove ${p.name}`, textContent: '×', onclick: () => { pics = pics.filter((x) => x !== p); drawPics(); } }))));
 }
@@ -666,6 +688,7 @@ $('settings').addEventListener('close', () => { pairing = null; $('settings-body
 for (const d of document.querySelectorAll('dialog')) d.querySelector('[data-close]').onclick = () => d.close();
 document.addEventListener('click', (e) => { const a = e.target.closest('a[href]'); if (a) { e.preventDefault(); call('openLink', a.href); } });
 
+fitComposer();
 await refresh();
 document.body.classList.toggle('remote', Boolean(state.remote));
 $('open-settings').hidden = Boolean(state.remote);

@@ -32,6 +32,8 @@ const replies = [
   { text: 'Wrote the summary.' },
   { calls: [['run_command', { command: 'echo from-phone' }]] },
   { text: 'Ran it from your phone.' },
+  { text: 'Working on it.', hold: true },
+  { text: 'Changed course.' },
 ];
 const asked = [];
 const server = http.createServer(async (req, res) => {
@@ -114,6 +116,20 @@ async function phone() {
     if (shots) await p.screenshot({ path: path.join(shots, '15-phone-approve.png') });
     await p.getByRole('button', { name: 'Allow', exact: true }).click();
     await p.getByText('Ran it from your phone.').waitFor();
+    await tidy(p, '17-phone-idle', 125);
+    await p.getByLabel('Message').fill('Do a long job');
+    await p.getByRole('button', { name: 'Send', exact: true }).click();
+    await p.getByText('Working on it.').waitFor();
+    assert.equal(await p.getByRole('button', { name: 'Queue', exact: true }).isVisible(), false);
+    await tidy(p, '18-phone-working', 125);
+    await p.getByLabel('Message').fill('Actually, use a much darker blue for the header, and keep the footer the way it was before');
+    await tidy(p, '19-phone-typing', 210);
+    await p.getByRole('button', { name: 'Queue', exact: true }).click();
+    await p.locator('.queued').waitFor();
+    await tidy(p, '19-phone-queue', 200);
+    await p.getByRole('button', { name: 'Send now' }).click();
+    await p.getByText('Changed course.').waitFor();
+    await p.getByRole('button', { name: 'Send', exact: true }).waitFor();
     await shot('16-phones');
     await page.getByRole('button', { name: 'Remove', exact: true }).click();
     await page.getByText(/^iPhone, added/).waitFor({ state: 'detached' });
@@ -124,6 +140,29 @@ async function phone() {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
     assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isVisible()), false);
   } finally { await browser.close(); edge.closeAllConnections(); edge.close(); }
+}
+/** Checks that nothing at the bottom overlaps, sticks out or takes too much room, on a normal and a small phone, with a long model name and with Claude's extra choice. */
+async function tidy(p, name, most) {
+  const size = p.viewportSize();
+  for (const [width, claude] of [[320, true], [320, false], [390, true], [390, false]]) {
+    await p.setViewportSize({ width, height: size.height });
+    const wrong = await p.evaluate(({ claude, most }) => {
+      document.getElementById('model').textContent = 'deepseek-v4.1-flash-1017:thinking';
+      document.getElementById('effort-box').hidden = !claude;
+      const boxes = [...document.querySelectorAll('#composer button, #composer select, #composer textarea')].filter((x) => x.checkVisibility()).map((x) => [x.id || x.textContent, x.getBoundingClientRect()]);
+      const out = [];
+      for (const [i, [a, r]] of boxes.entries()) {
+        if (r.left < 0 || r.right > innerWidth || r.bottom > innerHeight || r.height < 30 || r.width < 30) out.push(`${a} doesn't fit`);
+        for (const [b, q] of boxes.slice(i + 1)) if (r.left < q.right && q.left < r.right && r.top < q.bottom && q.top < r.bottom) out.push(`${a} overlaps ${b}`);
+      }
+      const { height } = document.getElementById('composer').getBoundingClientRect();
+      if (height > most) out.push(`it is ${height} high`);
+      return out;
+    }, { claude, most: width < 390 ? most + 30 : most });
+    if (shots) await p.screenshot({ path: path.join(shots, `${name}-${width}${claude ? '-claude' : ''}.png`) });
+    assert.deepEqual(wrong, [], `${name} at ${width}`);
+  }
+  await p.setViewportSize(size);
 }
 /** Turns models off and on, connects a real MCP server, and uses it in a chat that then gets a folder. */
 async function toolsAndModels() {
@@ -180,6 +219,7 @@ async function toolsAndModels() {
     await page.locator('.queued').filter({ hasText: m }).waitFor();
   }
   await shot('26-queue');
+  assert.ok(await page.evaluate(() => document.getElementById('input').offsetWidth === 820 && document.getElementById('composer').offsetHeight < 320));
   await page.setViewportSize({ width: 390, height: 780 });
   await page.waitForTimeout(400);
   await page.getByRole('button', { name: 'Remove "Then write' }).waitFor();

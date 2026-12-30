@@ -28,20 +28,19 @@
     <textarea id="input" rows="2" placeholder="Ask a question or describe a job"></textarea>
     <ul id="pics" hidden></ul>
     <div class="row">
-      <button type="button" id="attach">Attach image</button>
+      <button type="button" id="attach" aria-label="Attach image"><span class="wide">Attach image</span><span class="tight" aria-hidden="true">+</span></button>
       <input type="file" id="files" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" multiple hidden>
       <button type="button" id="model" aria-haspopup="dialog">Pick a model</button>
-      <label>Permission <select id="mode">
-        <option value="ask">Ask before changes</option>
-        <option value="edits">Edit freely, ask for commands</option>
-        <option value="readonly">Read only</option>
-        <option value="full">Full access, never ask</option>
+      <label><span class="wide">Permission </span><select id="mode" aria-label="Permission">
+        <option value="ask" data-short="Ask first">Ask before changes</option>
+        <option value="edits" data-short="Edit freely">Edit freely, ask for commands</option>
+        <option value="readonly" data-short="Read only">Read only</option>
+        <option value="full" data-short="Full access">Full access, never ask</option>
       </select></label>
-      <label id="effort-box">Effort <select id="effort">
+      <label id="effort-box"><span class="wide">Effort </span><select id="effort" aria-label="Effort">
         <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="xhigh">Extra high</option><option value="max">Maximum</option>
       </select></label>
-      <button id="send" class="primary">Send</button>
-      <button type="button" id="stop" class="stop" hidden>Stop</button>
+      <div id="go"><button id="send" class="primary">Send</button><button type="button" id="stop" class="stop" hidden>Stop</button></div>
     </div>
   </form>
 </main>

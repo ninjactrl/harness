@@ -1,5 +1,9 @@
 # What's new
 
+## 0.6.1
+
+- On a phone, the message box and its buttons take up far less room. The box grows as you type, and everything else fits on one row.
+
 ## 0.6.0
 
 - Send messages while the model is working. They wait in line, and **Send now** cuts in with one straight away.
