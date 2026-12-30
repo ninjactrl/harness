@@ -69,6 +69,10 @@ The app can give itself a web address on your own domain, through a [Cloudflare 
 - The computer must be on, awake and signed in to Windows.
 - The app downloads Cloudflare's `cloudflared` program the first time and checks it against a known fingerprint.
 
+## Updates
+
+The installed app looks for a new version once a day and downloads it in the background. Press **Restart to update**, or close the app and it goes in then. Settings, keys and chats stay. **Settings**, **About** has a switch to turn this off. Versions before 0.5.0 can't update themselves: quit the app and run the new installer once, without uninstalling.
+
 ## Permissions
 
 | Setting | Files | Commands |
@@ -110,9 +114,9 @@ npm test         # test the engine
 npm run dist     # build the Windows installer, on Windows
 ```
 
-`src/core` is the engine, `src/core/providers` has one file per kind of service, `src/core/mcp.js` connects MCP servers, `src/core/setup.js` lets a model add them, `src/core/remote.js` is phone access, and `src/ui` is the window.
+`src/core` is the engine, `src/core/providers` has one file per kind of service, `src/core/mcp.js` connects MCP servers, `src/core/setup.js` lets a model add them, `src/core/remote.js` is phone access, `src/core/updates.js` fetches new versions, and `src/ui` is the window.
 
-To release, change `version` in `package.json` and push to `main`. GitHub tests the app on Windows and publishes it under **Releases**.
+To release, change `version` in `package.json`, describe it in `CHANGELOG.md` and push to `main`. GitHub tests the app on Windows and publishes it under **Releases**.
 
 ## Known limits
 

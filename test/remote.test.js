@@ -166,3 +166,31 @@ test('Cloudflare\'s real program downloads, matches its fingerprint and offers a
   await linking;
   assert.equal(remote.state().status, 'off');
 });
+
+test('the address left by unlinking is used again, but only when it is ours and dead', async (t) => {
+  const { remote, options, asked } = await online(t);
+  assert.match(await remote.unlink(), /link again with the same address/);
+  const visited = [];
+  let answer = 530;
+  const again = async (env) => {
+    const r = new Remote({ ...options, program: { ...options.program, env: { ...options.program.env, FAKE_FAIL: 'route', ...env } }, fetch: async (u) => { visited.push(u); return new Response('', { status: answer }); } });
+    t.after(() => r.stop());
+    await r.start();
+    return r;
+  };
+  let r = await again({ FAKE_ZONE: 'zone-2' });
+  await r.link('harness');
+  assert.match(r.state().error, /already used/);
+  await r.link('other');
+  assert.match(r.state().error, /already used/);
+  assert.equal(visited.length, 0);
+  answer = 200;
+  r = await again({});
+  await r.link('harness');
+  assert.match(r.state().error, /already used/);
+  answer = 530;
+  await r.link('harness');
+  assert.equal(r.state().url, 'https://harness.example.com');
+  assert.deepEqual(visited, ['https://harness.example.com/', 'https://harness.example.com/']);
+  assert.equal((await asked()).filter((a) => a.args.includes('--overwrite-dns')).length, 1);
+});

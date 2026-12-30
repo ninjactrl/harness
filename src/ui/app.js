@@ -242,6 +242,7 @@ function paint() {
 
 window.harness.onEvent((e) => {
   if (e.type === 'phone') { if (e.error) toast(e.error); if ($('settings').open) drawPhone(); return; }
+  if (e.type === 'update') { attempt(drawUpdates)(); return; }
   if (e.type === 'mcp') { if (e.error) toast(e.error); if ($('settings').open) attempt(drawServers)(); return; }
   // The phone was asleep or out of reach, so show what happened meanwhile.
   if (e.type === 'back') { attempt(() => (chatId ? openChat(chatId) : refresh()))(); return; }
@@ -572,7 +573,33 @@ function toolsPage(redo) {
   ];
 }
 
-const TABS = { services: 'Services', models: 'Models', tools: 'Tools', phone: 'Phone' };
+// ---- updates
+
+const restart = attempt(async () => {
+  await refresh();
+  if (state.chats.some((c) => c.running) && !confirm('A chat is still working. Restarting stops it. Restart now?')) return;
+  await call('updateInstall');
+});
+async function drawUpdates() {
+  const u = await call('update');
+  $('restart').hidden = u.status !== 'ready';
+  const box = document.getElementById('updates');
+  if (!box) return;
+  const say = {
+    checking: 'Looking for a new version', latest: 'You have the newest version.', error: u.error,
+    downloading: `Downloading ${u.version}: ${u.percent}%. You can keep working.`, ready: `Version ${u.version} is ready. It goes in when you restart, or when you next close the app. Your settings, keys and chats stay.`,
+  }[u.status];
+  const wait = ['checking', 'downloading'].includes(u.status);
+  box.replaceChildren(...[el('h3', { textContent: 'NinjaCtrl Harness' }), el('p', { className: 'status', textContent: `Version ${u.current}` }),
+    say && el('p', { className: u.status === 'error' ? 'warn' : '', role: 'status', textContent: say }),
+    el('div', { className: 'row' }, u.status === 'ready' ? el('button', { className: 'primary', textContent: 'Restart to update', onclick: restart }) : el('button', { className: 'quiet', textContent: 'Check for updates', disabled: wait, onclick: attempt(() => call('updateCheck')) })),
+    u.version && u.notes && el('div', {}, el('h3', { textContent: `What's new in ${u.version}` }), el('p', { className: 'notes', textContent: u.notes })),
+    el('label', { className: 'choice' }, el('input', { type: 'checkbox', checked: state.settings.autoUpdate, onchange: attempt((e) => call('set', { autoUpdate: e.target.checked })) }), 'Look for new versions by itself, once a day'),
+    el('p', {}, el('a', { href: 'https://github.com/ninjactrl/harness/releases', textContent: 'All versions' }))].filter(Boolean));
+}
+$('restart').onclick = restart;
+
+const TABS = { services: 'Services', models: 'Models', tools: 'Tools', phone: 'Phone', about: 'About' };
 let tab = 'services';
 async function openSettings(to = 'services') { tab = to; await drawSettings(); $('settings-body').scrollTop = 0; if (!$('settings').open) $('settings').showModal(); }
 async function drawSettings() {
@@ -581,6 +608,7 @@ async function drawSettings() {
   $('tabs').replaceChildren(...Object.entries(TABS).map(([id, textContent]) => el('button', { textContent, ariaPressed: String(id === tab), onclick: attempt(() => openSettings(id)) })));
   if (tab === 'models') { $('settings-body').replaceChildren(el('section', { id: 'choices' })); return drawChoices(); }
   if (tab === 'tools') { $('settings-body').replaceChildren(...toolsPage(redo).filter(Boolean)); return drawServers(); }
+  if (tab === 'about') { $('settings-body').replaceChildren(el('section', { id: 'updates' })); return drawUpdates(); }
   if (tab === 'phone') { $('settings-body').replaceChildren(el('section', { id: 'phone' })); return drawPhone(); }
   const services = state.providers.map((p) => {
     const status = el('p', { className: 'status', textContent: p.hasKey ? 'Key saved' : p.needsKey ? 'No key yet' : 'No key needed' });
@@ -620,4 +648,5 @@ await refresh();
 document.body.classList.toggle('remote', Boolean(state.remote));
 $('open-settings').hidden = Boolean(state.remote);
 $('choose-box').hidden = Boolean(state.remote);
+if (!state.remote) attempt(drawUpdates)();
 if (state.chats[0]) await openChat(state.chats[0].id); else welcome();

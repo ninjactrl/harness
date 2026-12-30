@@ -8,7 +8,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -28,11 +28,17 @@ jobs:
           $env:SHOTS = 'shots/phone'
           node test/window.mjs
         env: { SHOTS: shots }
+      - name: Install, update and keep the settings
+        run: |
+          npx electron-builder --win --publish never "-c.extraMetadata.version=99.0.0" "-c.directories.output=dist-next"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node test/update.mjs dist dist-next
+        env: { SHOTS: shots }
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: screenshots, path: shots }
       - uses: actions/upload-artifact@v4
-        with: { name: app, path: dist/NinjaCtrl-Harness-*.exe, if-no-files-found: error }
+        with: { name: app, path: "dist/NinjaCtrl-Harness-*.exe*\ndist/latest.yml", if-no-files-found: error }
   release:
     needs: build
     if: github.ref == 'refs/heads/main'
@@ -47,4 +53,6 @@ jobs:
       - run: |
           v=v$(node -p "require('./package.json').version")
           if gh release view "$v" >/dev/null 2>&1; then echo "$v is already out"; exit 0; fi
-          gh release create "$v" app/*.exe --target "$GITHUB_SHA" --title "NinjaCtrl Harness $v" --generate-notes
+          ls app/latest.yml app/*.blockmap
+          node test/notes.mjs "${v#v}" > notes.md
+          gh release create "$v" app/* --target "$GITHUB_SHA" --title "NinjaCtrl Harness $v" --notes-file notes.md

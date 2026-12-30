@@ -128,6 +128,9 @@ async function toolsAndModels() {
   await page.getByLabel('llama-old').uncheck();
   await page.getByText('1 of 2 on').waitFor();
   await shot('20-models');
+  await page.getByRole('button', { name: 'About', exact: true }).click();
+  await page.getByText(/^Version \d/).waitFor();
+  await shot('25-about');
   await page.getByRole('button', { name: 'Tools', exact: true }).click();
   await page.getByLabel('Command, web address or JSON config').fill(JSON.stringify({ mcpServers: { Demo: { command: process.execPath, args: [path.resolve('node_modules/@modelcontextprotocol/server-everything/dist/index.js')] } } }));
   await page.getByRole('button', { name: 'Add server' }).click();

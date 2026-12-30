@@ -14,7 +14,12 @@ const PAGES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/ja
 const COOKIE = '__Host-harness';
 const PAIR_MINUTES = 10;
 const MAX_BODY = 60e6;
-const EMPTY = { on: false, awake: true, autostart: true, host: null, tunnel: null, cert: null, credentials: null, devices: [] };
+const EMPTY = { on: false, awake: true, autostart: true, host: null, tunnel: null, cert: null, credentials: null, devices: [], left: null };
+
+/** Which domain a Cloudflare sign-in is for. */
+function zoneOf(cert) {
+  try { return JSON.parse(Buffer.from(/TOKEN-----([\s\S]+?)-----END/.exec(cert)[1], 'base64').toString()).zoneID || null; } catch { return null; }
+}
 
 const hash = (s) => createHash('sha256').update(s).digest('hex');
 const same = (a, b) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
@@ -161,12 +166,14 @@ export class Remote {
       id = JSON.parse(credentials).TunnelID;
       let said;
       try { said = await this.#tool(['route', 'dns', id, name], { home, env }); } catch (err) {
-        throw new Error(/already exists/i.test(err.message) ? `${name} is already used on your domain. Pick another address.` : err.message);
+        if (!/already exists/i.test(err.message)) throw err;
+        if (!await this.#isLeftover(name, zoneOf(cert))) throw new Error(`${name} is already used on your domain. Pick another address, or delete that record under DNS in your Cloudflare account.`);
+        said = await this.#tool(['route', 'dns', '--overwrite-dns', id, name], { home, env });
       }
       const host = /(?:CNAME|INF)\s+([a-z0-9.-]+\.[a-z0-9-]+)\s+(?:which will route|is already configured|updated to route)/i.exec(said)?.[1]?.toLowerCase();
       if (!host) throw new Error('Cloudflare didn\'t say which address it made.');
       go();
-      Object.assign(this.#s, { on: true, host, tunnel: id, cert: this.lock.encrypt(cert), credentials: this.lock.encrypt(credentials), devices: [] });
+      Object.assign(this.#s, { on: true, host, name, left: null, tunnel: id, cert: this.lock.encrypt(cert), credentials: this.lock.encrypt(credentials), devices: [] });
       await this.#save();
       await this.#connect();
     } catch (err) {
@@ -175,6 +182,15 @@ export class Remote {
       this.#loginUrl = null;
       this.#to(this.cancelled ? 'off' : 'error', this.cancelled ? null : err.message);
     } finally { await fs.rm(home, { recursive: true, force: true }); }
+  }
+
+  /** Whether an address is one this app made before unlinking, and still leads nowhere. */
+  async #isLeftover(name, zone) {
+    const { left } = this.#s;
+    if (!left || !zone || left.name !== name || left.zone !== zone) return false;
+    // Cloudflare answers 530 for an address whose tunnel is gone. Anything else means the address found a new use.
+    const res = await this.fetch(`https://${left.host}/`, { signal: AbortSignal.timeout(15000) }).catch(() => null);
+    return res?.status === 530;
   }
 
   cancel() { this.cancelled = true; this.#job?.kill(); }
@@ -233,14 +249,19 @@ export class Remote {
     const { tunnel, host, cert } = this.#s;
     if (!host) return null;
     this.#disconnect();
-    let left = `The ${host} record is still listed under DNS in your Cloudflare account. It leads nowhere now, and you can delete it there.`;
+    let left = `Unlinked. You can link again with the same address. If you won't, delete the ${host} record under DNS in your Cloudflare account.`;
+    let zone = null;
     const home = await fs.mkdtemp(path.join(this.dir, 'link-'));
     try {
       const file = path.join(home, 'cert.pem');
-      await fs.writeFile(file, this.lock.decrypt(cert), { mode: 0o600 });
+      const signIn = this.lock.decrypt(cert);
+      zone = zoneOf(signIn);
+      await fs.writeFile(file, signIn, { mode: 0o600 });
       await this.#tool(['delete', '-f', tunnel], { home, env: { TUNNEL_ORIGIN_CERT: file } });
     } catch (err) { left = `Unlinked here, but Cloudflare didn't delete the tunnel (${err.message}). Delete it in your Cloudflare account, along with the ${host} DNS record.`; } finally { await fs.rm(home, { recursive: true, force: true }); }
-    this.#s = structuredClone(EMPTY);
+    // Versions before 0.5 didn't save the name. With three parts, it can only be the first.
+    const name = this.#s.name ?? (host.split('.').length === 3 ? host.split('.')[0] : null);
+    this.#s = { ...structuredClone(EMPTY), left: zone && name ? { host, name, zone } : null };
     await this.#save();
     this.#to('off');
     return left;

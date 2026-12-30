@@ -1,9 +1,11 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, powerSaveBlocker, safeStorage, shell, Tray } from 'electron';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import electronUpdater from 'electron-updater';
 import qrcode from 'qrcode-generator';
 import { Harness } from './core/harness.js';
 import { Remote, phoneCalls } from './core/remote.js';
+import { Updates } from './core/updates.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const page = pathToFileURL(path.join(here, 'ui', 'index.html')).href;
@@ -12,6 +14,7 @@ if (process.env.HARNESS_DATA) app.setPath('userData', process.env.HARNESS_DATA);
 let win;
 let harness;
 let remote;
+let updates;
 let tray;
 let awake = null;
 let quitting = false;
@@ -48,6 +51,9 @@ const calls = {
   mcpSignIn: (id) => { harness.mcp.signIn(id).catch((err) => { if (err.message !== 'Cancelled.') tell({ type: 'mcp', error: err.message }); }); },
   undo: (chat, id) => harness.undo(chat, id),
   pickFolder: async () => (await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] })).filePaths[0] ?? null,
+  update: () => updates.state(),
+  updateCheck: () => { updates.check(); },
+  updateInstall: () => updates.install(),
   phone: () => remote.state(),
   // Linking waits for the person in their browser, so its progress arrives as events.
   phoneLink: (address) => { remote.link(address).catch((err) => tell({ type: 'phone', error: err.message })); },
@@ -126,6 +132,8 @@ async function start() {
     program: !app.isPackaged && process.env.HARNESS_TUNNEL ? { file: process.execPath, args: [process.env.HARNESS_TUNNEL], env: { ELECTRON_RUN_AS_NODE: '1' } } : null,
   });
   await remote.start();
+  updates = new Updates({ updater: app.isPackaged && process.platform === 'win32' ? electronUpdater.autoUpdater : null, current: app.getVersion(), auto: () => harness.state().settings.autoUpdate, changed: () => tell({ type: 'update' }) });
+  updates.start();
   phoneChanged();
   open(process.argv.includes('--hidden') && remote.options.on);
 }
@@ -133,7 +141,7 @@ async function start() {
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', show);
-  app.on('before-quit', () => { quitting = true; remote?.stop(); harness?.close(); });
+  app.on('before-quit', () => { quitting = true; updates?.stop(); remote?.stop(); harness?.close(); });
   app.on('window-all-closed', () => app.quit());
   // Not a top-level await: Electron waits for this file to finish before it reports ready.
   app.whenReady().then(start).catch((err) => { dialog.showErrorBox('NinjaCtrl Harness could not start', err.message); app.quit(); });

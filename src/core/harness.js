@@ -28,7 +28,7 @@ const MODES = ['ask', 'edits', 'readonly', 'full'];
 const MAX_STEPS = 100;
 /** Settings a person can change for one model, as their name and what the model list calls them. */
 const LIMITS = ['context', 'maxOutput'];
-const EMPTY = { keys: {}, urls: {}, custom: [], models: {}, shown: {}, mcp: [], allowed: [], ollamaContext: 32768, mode: 'ask', effort: 'medium', model: null };
+const EMPTY = { keys: {}, urls: {}, custom: [], models: {}, shown: {}, mcp: [], allowed: [], ollamaContext: 32768, mode: 'ask', effort: 'medium', model: null, autoUpdate: true };
 
 /** PNG or JPEG, going by the bytes and not the name. */
 function imageType(data) {
@@ -90,10 +90,10 @@ export class Harness {
 
   /** What the window may see. Keys never leave this class. */
   state() {
-    const { keys, mode, effort, model, ollamaContext } = this.#settings;
+    const { keys, mode, effort, model, ollamaContext, autoUpdate } = this.#settings;
     return {
       providers: this.#all().map((p) => ({ ...p, hasKey: Boolean(keys[p.id]) })),
-      settings: { mode, effort, model, ollamaContext },
+      settings: { mode, effort, model, ollamaContext, autoUpdate },
       chats: [...this.#chats.values()].sort((a, b) => b.updated - a.updated).map(({ id, title, updated, folder }) => ({ id, title, updated, folder, running: this.#running.has(id) })),
       plugins: this.#plugins.map(({ name, file, error, tools }) => ({ name, file, error, tools: tools?.map((t) => t.name) ?? [] })),
       mcp: this.mcp.state(),
@@ -107,6 +107,7 @@ export class Harness {
     if (MODES.includes(changes.mode)) s.mode = changes.mode;
     if (['low', 'medium', 'high', 'xhigh', 'max'].includes(changes.effort)) s.effort = changes.effort;
     if (changes.model?.provider && changes.model?.id) s.model = { provider: String(changes.model.provider), id: String(changes.model.id) };
+    if (typeof changes.autoUpdate === 'boolean') s.autoUpdate = changes.autoUpdate;
     if (Number.isInteger(changes.ollamaContext) && changes.ollamaContext >= 2048) s.ollamaContext = changes.ollamaContext;
     await this.#saveSettings();
   }

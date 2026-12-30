@@ -89,3 +89,4 @@ dialog{width:100vw;max-width:100vw;max-height:92dvh}.model-form{grid-template-co
 .dot{color:var(--soft)}.dot::before{content:'';display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;background:var(--soft)}.dot.on::before{background:var(--green)}.dot.error::before{background:#c2410c}.dot.signin::before,.dot.starting::before,.dot.node::before{background:#d99a00}
 .add-server{margin-top:16px}.add-server textarea{width:100%;font-family:ui-monospace,Consolas,monospace;font-size:14px;margin:6px 0 8px}.add-server .row{margin-top:8px}
 .key{display:grid;gap:4px;margin:8px 0;font-weight:600}.key input{width:100%;font-weight:400}
+.notes{white-space:pre-wrap}button:disabled{opacity:.55;cursor:default}
