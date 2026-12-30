@@ -47,6 +47,9 @@ export function phoneCalls(harness) {
     },
     deleteChat: (id) => harness.deleteChat(id),
     send: (id, text, { model, mode, effort, images }) => { harness.send(id, String(text), { model, mode: safe(mode), effort, images }); },
+    queue: (id, text, { model, effort, images }) => harness.queue(id, String(text), { model, effort, images }),
+    sendNow: (id, item) => { harness.sendNow(id, item); },
+    unqueue: (id, item) => harness.unqueue(id, item),
     stop: (id) => harness.stop(id),
     setMode: (id, mode) => harness.setMode(id, safe(mode)),
     approve: (id, yes) => {

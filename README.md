@@ -69,6 +69,12 @@ The app can give itself a web address on your own domain, through a [Cloudflare 
 - The computer must be on, awake and signed in to Windows.
 - The app downloads Cloudflare's `cloudflared` program the first time and checks it against a known fingerprint.
 
+## While a model works
+
+You can keep typing. **Queue** puts your message in line, and it goes in when the current answer is done. **Send now** beside a waiting message cuts the current step short, a running command included, and sends it straight away. **Stop** ends the job and leaves waiting messages unsent.
+
+Jobs run until they are done. The app pauses one when the model keeps repeating the same step with the same result. To also pause after 100, 250 or 500 steps, for example to limit what a paid model can cost, use **Settings**, **Tools**, **Long jobs**.
+
 ## Updates
 
 The installed app looks for a new version once a day and downloads it in the background. Press **Restart to update**, or close the app and it goes in then. Settings, keys and chats stay. **Settings**, **About** has a switch to turn this off. Versions before 0.5.0 can't update themselves: quit the app and run the new installer once, without uninstalling.

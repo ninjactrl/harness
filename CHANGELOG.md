@@ -1,5 +1,11 @@
 # What's new
 
+## 0.6.0
+
+- Send messages while the model is working. They wait in line, and **Send now** cuts in with one straight away.
+- Long jobs no longer pause after 100 steps. The app pauses only when a model keeps repeating the same step. You can set a limit under **Settings**, **Tools**.
+- The token count at the top now goes up while the model works.
+
 ## 0.5.0
 
 - The app updates itself. A new version downloads in the background, and **Restart to update** puts it in. Your settings, keys and chats stay.

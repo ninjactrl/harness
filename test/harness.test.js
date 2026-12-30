@@ -353,3 +353,82 @@ test('Ollama Cloud sends its own key and leaves the model its full size', async 
   assert.deepEqual(seen[0].body.options, { num_predict: 500 });
   assert.equal(h.chat(id).messages.at(-1).text, 'done');
 });
+
+const until = async (fn) => { for (let i = 0; i < 1000; i++) { if (fn()) return; await new Promise((r) => setTimeout(r, 5)); } throw new Error('Waited too long'); };
+const said = (h, id) => h.chat(id).messages.filter((m) => m.role === 'user').map((m) => m.text);
+const HANG = { hang: 'data: {"choices":[{"delta":{"content":"Half"}}]}\n\n' };
+
+test('waiting messages go in one after another once the answer is done', async (t) => {
+  const { h, id, seen, events } = await setup(t, [{ calls: [EDIT] }, { text: 'one' }, { text: 'two' }, { text: 'three' }]);
+  h.approve = () => {};
+  h.send(id, 'a', NANO);
+  await until(() => events.some((e) => e.type === 'ask'));
+  await h.queue(id, 'b', NANO);
+  await h.queue(id, 'gone', NANO);
+  await h.queue(id, 'c', NANO);
+  await h.unqueue(id, h.chat(id).queue[1].id);
+  assert.deepEqual([said(h, id), h.chat(id).queue.map((q) => q.text)], [['a'], ['b', 'c']]);
+  delete h.approve;
+  await h.approve(events.find((e) => e.type === 'ask').id, true);
+  await until(() => !h.chat(id).running && seen.length === 4);
+  assert.deepEqual([said(h, id), h.chat(id).queue], [['a', 'b', 'c'], []]);
+  assert.equal(h.chat(id).messages.at(-1).text, 'three');
+});
+
+test('Send now cuts in during writing and during a command, and the rest still follow', async (t) => {
+  const { h, id, seen, events } = await setup(t, [HANG, { calls: [['run_command', { command: process.platform === 'win32' ? 'Start-Sleep 30' : 'sleep 30' }]] }, { text: 'ok' }, { text: 'last' }]);
+  h.send(id, 'a', { ...NANO, mode: 'full' });
+  await until(() => events.some((e) => e.type === 'text'));
+  for (const m of ['later', 'now', 'again']) await h.queue(id, m, NANO);
+  h.sendNow(id, h.chat(id).queue[1].id);
+  await until(() => h.chat(id).messages.at(-1).calls);
+  h.sendNow(id, h.chat(id).queue[1].id);
+  await until(() => !h.chat(id).running && seen.length === 4);
+  assert.deepEqual(said(h, id), ['a', 'now', 'again', 'later']);
+  assert.equal(h.chat(id).messages[1].text, 'Half');
+  assert.ok(!events.some((e) => ['note', 'error'].includes(e.type)));
+  assert.throws(() => h.sendNow(id, 'x'), /already sent/);
+});
+
+test('Stop and errors leave waiting messages unsent, also after a restart', async (t) => {
+  const { h, id, seen, events, options, dataDir } = await setup(t, [HANG, { error: 'broken' }, { text: 'fine' }]);
+  h.send(id, 'a', NANO);
+  await until(() => events.some((e) => e.type === 'text'));
+  await h.queue(id, 'b', NANO);
+  await h.queue(id, 'c', { ...NANO, images: [{ name: 'p.png', data: PNG }] });
+  h.stop(id);
+  await until(() => !h.chat(id).running);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual([seen.length, h.chat(id).queue.length], [1, 2]);
+  h.sendNow(id, h.chat(id).queue[0].id);
+  await until(() => events.some((e) => e.type === 'error') && !h.chat(id).running);
+  assert.deepEqual(h.chat(id).queue.map((q) => q.text), ['c']);
+  const again = new Harness(options);
+  await again.start();
+  const [c] = again.chat(id).queue;
+  assert.match(await again.image(id, c.images[0].id), /^data:image\/png/);
+  // This model takes text only, so the message is refused and kept.
+  again.sendNow(id, c.id);
+  await until(() => events.filter((e) => e.type === 'error').length === 2);
+  assert.equal(again.chat(id).queue.length, 1);
+  await again.deleteChat(id);
+  assert.deepEqual(await fs.readdir(path.join(dataDir, 'images')), []);
+});
+
+test('a job runs past 100 steps, pauses at a chosen limit, and pauses when it is stuck', async (t) => {
+  const step = (n) => ({ calls: [['search_files', { text: `t${n}` }]] });
+  const { h, id, seen, events } = await setup(t, [...Array.from({ length: 130 }, (_, n) => step(n)), { text: 'done' }, ...Array.from({ length: 100 }, (_, n) => step(n)), ...Array(6).fill(step(1)), { text: 'unstuck' }]);
+  await h.send(id, 'a', NANO);
+  assert.equal(h.chat(id).messages.at(-1).text, 'done');
+  await h.set({ maxSteps: 100 });
+  await h.send(id, 'b', NANO);
+  assert.match(events.at(-2).text, /Paused after 100 steps/);
+  await h.set({ maxSteps: 0 });
+  const stuck = h.send(id, 'c', NANO);
+  await h.queue(id, 'try this', NANO);
+  await stuck;
+  assert.match(events.findLast((e) => e.type === 'error').text, /repeating the same step/);
+  await until(() => !h.chat(id).running && !h.chat(id).queue.length);
+  assert.equal(h.chat(id).messages.at(-1).text, 'unstuck');
+  assert.equal(seen.length, 238);
+});

@@ -27,6 +27,9 @@ const replies = [
   { calls: [['add_mcp_server', { name: 'Helper', command: process.execPath, args: [path.resolve('node_modules/@modelcontextprotocol/server-everything/dist/index.js')], keys: ['HELPER_TOKEN'] }]] },
   { calls: [['helper__echo', { message: 'added by the model' }]] },
   { text: 'Set up and used.' },
+  { text: 'Working on the long job.', hold: true },
+  { text: 'Made it blue.' },
+  { text: 'Wrote the summary.' },
   { calls: [['run_command', { command: 'echo from-phone' }]] },
   { text: 'Ran it from your phone.' },
 ];
@@ -38,8 +41,10 @@ const server = http.createServer(async (req, res) => {
   if (req.url === '/api/tags') return res.end(JSON.stringify({ models: [{ name: 'qwen3-coder:30b' }, { name: 'llama-old' }] }));
   if (req.url === '/api/show') return res.end(JSON.stringify({ capabilities: ['completion', 'tools'], model_info: { 'q.context_length': 262144 } }));
   const r = replies.shift();
+  res.setHeader('content-type', 'application/x-ndjson');
   for (const w of (r.text ?? '').match(/.{1,12}/gs) ?? []) res.write(`${JSON.stringify({ message: { content: w } })}\n`);
   if (r.calls) res.write(`${JSON.stringify({ message: { content: '', tool_calls: r.calls.map(([name, args]) => ({ function: { name, arguments: args } })) } })}\n`);
+  if (r.hold) return;
   res.end(`${JSON.stringify({ done: true, done_reason: 'stop', prompt_eval_count: 900, eval_count: 120 })}\n`);
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -149,7 +154,7 @@ async function toolsAndModels() {
   await shot('22-ask');
   await page.getByRole('button', { name: 'Always allow' }).click();
   await page.getByText('The server answered.').waitFor();
-  await page.locator('#send').waitFor();
+  await page.getByRole('button', { name: 'Send', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Open a folder' }).click();
   await page.waitForFunction((f) => document.getElementById('where').textContent === f, folder);
   assert.equal(await page.getByRole('button', { name: 'Open a folder' }).isVisible(), false);
@@ -164,8 +169,27 @@ async function toolsAndModels() {
   await page.getByText('Let Helper do this?').waitFor({ timeout: 60000 });
   await page.getByRole('button', { name: 'Allow', exact: true }).click();
   await page.getByText('Set up and used.').waitFor();
-  await page.locator('#send').waitFor();
+  await page.getByRole('button', { name: 'Send', exact: true }).waitFor();
   await shot('24-installed');
+  await page.getByLabel('Message').fill('Do a long job');
+  await page.keyboard.press('Enter');
+  await page.getByText('Working on the long job.').waitFor();
+  for (const m of ['Then write a summary', 'Make it blue instead']) {
+    await page.getByLabel('Message').fill(m);
+    await page.getByRole('button', { name: 'Queue', exact: true }).click();
+    await page.locator('.queued').filter({ hasText: m }).waitFor();
+  }
+  await shot('26-queue');
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.waitForTimeout(400);
+  await page.getByRole('button', { name: 'Remove "Then write' }).waitFor();
+  await shot('27-queue-narrow');
+  await page.setViewportSize({ width: 1180, height: 780 });
+  await page.locator('.queued').filter({ hasText: 'blue' }).getByRole('button', { name: 'Send now' }).click();
+  await page.getByText('Wrote the summary.').waitFor();
+  await page.getByRole('button', { name: 'Send', exact: true }).waitFor();
+  assert.equal(await page.locator('.queued').count(), 0);
+  assert.ok(await page.evaluate(() => document.getElementById('log').textContent.search('Made it blue') < document.getElementById('log').textContent.search('Then write a summary')));
   assert.doesNotMatch(JSON.stringify(asked), /typed-secret/);
   await page.locator('#chats .chat').nth(1).click();
   await page.getByText('It is a green square.').waitFor();
@@ -204,7 +228,7 @@ try {
   await page.getByText('Run this command?').waitFor();
   await page.getByRole('button', { name: 'Allow', exact: true }).click();
   await page.getByRole('heading', { name: 'Fixed' }).waitFor();
-  await page.locator('#send').waitFor();
+  await page.getByRole('button', { name: 'Send', exact: true }).waitFor();
   assert.match(await fs.readFile(path.join(folder, 'index.html'), 'utf8'), /Welcome to/);
   assert.equal(await page.locator('#log img').count(), 0);
   assert.equal(await page.getByRole('button', { name: 'Undo' }).count(), 1);

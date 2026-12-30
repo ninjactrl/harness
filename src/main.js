@@ -36,6 +36,9 @@ const calls = {
   deleteChat: (id) => harness.deleteChat(id),
   // The answer arrives as events, so the window doesn't wait for it here.
   send: (id, text, options) => { harness.send(id, text, options); },
+  queue: (id, text, options) => harness.queue(id, text, options),
+  sendNow: (id, item) => { harness.sendNow(id, item); },
+  unqueue: (id, item) => harness.unqueue(id, item),
   stop: (id) => harness.stop(id),
   setMode: (id, mode) => harness.setMode(id, mode),
   approve: (id, yes, always, values) => harness.approve(id, yes, always, values),

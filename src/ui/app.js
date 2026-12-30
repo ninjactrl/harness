@@ -104,8 +104,23 @@ const showUsage = () => { const u = chat.usage; $('usage').textContent = u.input
 
 function setRunning(on) {
   $('stop').hidden = !on;
-  $('send').hidden = on;
+  $('send').textContent = on ? 'Queue' : 'Send';
+  $('send').title = on ? 'Goes in when the current answer is done' : '';
+  drawQueue();
   if (!on) { live?.node.classList.remove('working'); live = null; }
+}
+
+/** Messages that wait for the current answer. */
+function drawQueue() {
+  const waiting = chat?.queue ?? [];
+  const follow = atBottom();
+  $('queue').hidden = !waiting.length;
+  $('queue').replaceChildren(...waiting.length ? [el('p', { textContent: $('stop').hidden ? 'Not sent yet' : 'Waiting for the current answer' }),
+    ...waiting.map((q) => el('div', { className: 'queued' },
+      el('span', { textContent: [q.text, q.images.length && `(${q.images.length} ${q.images.length === 1 ? 'image' : 'images'})`].filter(Boolean).join(' ') }),
+      el('button', { type: 'button', className: 'quiet', textContent: 'Send now', title: $('stop').hidden ? '' : 'Cuts the current step short', onclick: attempt(() => call('sendNow', chatId, q.id)) }),
+      el('button', { type: 'button', className: 'quiet', title: 'Remove', ariaLabel: `Remove "${q.text.slice(0, 40)}"`, textContent: '×', onclick: attempt(() => call('unqueue', chatId, q.id)) })))] : []);
+  if (follow) log.scrollTop = log.scrollHeight;
 }
 
 // ---- conversation
@@ -248,7 +263,9 @@ window.harness.onEvent((e) => {
   if (e.type === 'back') { attempt(() => (chatId ? openChat(chatId) : refresh()))(); return; }
   if (e.type === 'done' || (e.type === 'message' && !state.chats.some((c) => c.id === e.chat))) refresh();
   if (e.chat !== chatId) return;
-  if (e.type === 'thinking') { if ($('stop').hidden) setRunning(true); liveNode(); }
+  if (e.type === 'queue') { chat.queue = e.queue; drawQueue(); }
+  else if (e.type === 'usage') { chat.usage = e.usage; showUsage(); }
+  else if (e.type === 'thinking') { if ($('stop').hidden) setRunning(true); liveNode(); }
   else if (e.type === 'text') { liveNode().text += e.text; paint(); }
   else if (e.type === 'reasoning') { liveNode().thinking += e.text; paint(); }
   else if (e.type === 'message') {
@@ -266,13 +283,15 @@ window.harness.onEvent((e) => {
 $('composer').onsubmit = attempt(async (e) => {
   e.preventDefault();
   const text = $('input').value;
-  if ((!text.trim() && !pics.length) || !$('stop').hidden) return;
+  if (!text.trim() && !pics.length) return;
   if (!state.settings.model) return openModels();
   if (pics.length && !await canSee()) return;
-  await call('send', chatId, text, { model: state.settings.model, mode: $('mode').value, effort: $('effort').value, images: pics.map(({ name, url }) => ({ name, data: url.split(',')[1] })) });
+  const waits = !$('stop').hidden;
+  await call(waits ? 'queue' : 'send', chatId, text, { model: state.settings.model, mode: $('mode').value, effort: $('effort').value, images: pics.map(({ name, url }) => ({ name, data: url.split(',')[1] })) });
   $('input').value = '';
   pics = [];
   drawPics();
+  if (waits) return;
   log.scrollTop = log.scrollHeight;
   setRunning(true);
   await refresh();
@@ -554,6 +573,8 @@ async function drawServers() {
 function toolsPage(redo) {
   const text = el('textarea', { rows: 3, ariaLabel: 'Command, web address or JSON config', placeholder: 'npx -y @playwright/mcp@latest', spellcheck: false });
   const name = el('input', { placeholder: 'Name (optional)', ariaLabel: 'Server name' });
+  const limit = el('select', { ariaLabel: 'Pause long jobs' }, ...[0, 100, 250, 500].map((n) => el('option', { value: n, textContent: n ? `Pause after ${n} steps` : 'No step limit', selected: n === state.settings.maxSteps })));
+  limit.onchange = attempt(() => call('set', { maxSteps: Number(limit.value) }));
   const fill = (label, command) => el('button', { type: 'button', className: 'quiet', textContent: label, onclick: () => { text.value = command; text.focus(); } });
   return [
     el('section', {}, el('h3', { textContent: 'MCP servers' }),
@@ -565,6 +586,7 @@ function toolsPage(redo) {
         el('div', { className: 'row' }, el('small', { textContent: 'Try one:' }), fill('Web browser', 'npx -y @playwright/mcp@latest'), fill('Coding docs', 'npx -y @upstash/context7-mcp')),
         el('p', { className: 'warn', textContent: 'A server that starts with a command runs as a program with full access to this computer. Only add ones you trust. If it needs Node.js and you don\'t have it, the app gets its own copy.' }))),
     el('section', {}, el('h3', { textContent: 'Built in' }), el('p', { textContent: 'In a chat with a folder: list, read, search, write and edit files, and run commands. In every chat: read web pages and set up MCP servers. The app asks first, depending on the permission you pick below the message box.' })),
+    el('section', {}, el('h3', { textContent: 'Long jobs' }), el('p', { textContent: 'A job runs until it is done, and pauses if the model keeps repeating the same step. A limit also keeps down what a paid model can cost.' }), limit),
     state.allowed.length > 0 && el('section', {}, el('h3', { textContent: 'Always allowed' }), el('p', { textContent: 'These run without asking.' }),
       ...state.allowed.map((t) => el('div', { className: 'row device' }, el('span', { textContent: toolLabel(t) }), el('button', { type: 'button', className: 'quiet', textContent: 'Ask again', onclick: redo(() => call('askAgain', t)) })))),
     el('section', {}, el('h3', { textContent: 'Plugins' }), el('p', { textContent: 'Plugins are small JavaScript files that add tools. They run with full access to this computer, so only add ones you trust.' }),

@@ -51,7 +51,8 @@ code,pre{font-family:"Cascadia Mono",Consolas,ui-monospace,monospace;font-size:1
 textarea{display:block;width:100%;resize:vertical;min-height:62px;max-height:40vh;padding:11px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
 #composer .row{margin-top:9px;font-size:14px;color:var(--soft)}#model{border-color:var(--line);max-width:270px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
 select,input{border:1px solid var(--line);border-radius:8px;padding:6px 9px;background:var(--bg);color:var(--text)}
-#send,#stop{margin-left:auto}
+#send{margin-left:auto}
+#queue{margin-bottom:10px!important;padding:8px 12px;border:1px solid var(--line);border-radius:12px;max-height:30vh;overflow:auto}#queue p{margin:0 0 4px;font-size:13px;color:var(--soft)}.queued{display:flex;align-items:center;gap:8px;padding:3px 0}.queued span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.queued button{white-space:nowrap}
 dialog{width:min(680px,92vw);max-height:86vh;padding:0;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--text)}
 dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#071c4099}
 .bar{display:flex;justify-content:space-between;align-items:center;padding:14px 20px;border-bottom:1px solid var(--line)}.bar h2{margin:0;font-size:18px}
