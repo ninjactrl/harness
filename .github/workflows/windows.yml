@@ -1,4 +1,4 @@
-# Tests the app on a real Windows machine and builds it. A new version number on main is also released.
+# Tests the app on real Windows and Linux machines and builds it. A new version number on main is also released.
 name: Windows
 on:
   push:
@@ -39,8 +39,32 @@ jobs:
         with: { name: screenshots, path: shots }
       - uses: actions/upload-artifact@v4
         with: { name: app, path: "dist/NinjaCtrl-Harness-*.exe*\ndist/latest.yml", if-no-files-found: error }
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run dist:linux
+      - run: npm install --no-save playwright
+      - run: npx playwright install chromium
+      - name: Install it
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb dbus gnome-keyring desktop-file-utils fuse3 ./dist/NinjaCtrl-Harness.deb
+          desktop-file-validate /usr/share/applications/ninjactrl-harness.desktop
+          cat /usr/share/applications/ninjactrl-harness.desktop
+      - name: Test it
+        run: dbus-run-session -- bash test/linux.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: screenshots-linux, path: shots }
+      - uses: actions/upload-artifact@v4
+        with: { name: app-linux, path: "dist/NinjaCtrl-Harness.deb\ndist/NinjaCtrl-Harness.AppImage\ndist/latest-linux.yml", if-no-files-found: error }
   release:
-    needs: build
+    needs: [build, linux]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -49,10 +73,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
-        with: { name: app, path: app }
+        with: { pattern: 'app*', merge-multiple: true, path: app }
       - run: |
           v=v$(node -p "require('./package.json').version")
           if gh release view "$v" >/dev/null 2>&1; then echo "$v is already out"; exit 0; fi
-          ls app/latest.yml app/*.blockmap
+          ls app/latest.yml app/*.blockmap app/latest-linux.yml app/*.deb app/*.AppImage
           node test/notes.mjs "${v#v}" > notes.md
           gh release create "$v" app/* --target "$GITHUB_SHA" --title "NinjaCtrl Harness $v" --notes-file notes.md

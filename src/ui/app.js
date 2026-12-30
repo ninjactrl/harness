@@ -32,6 +32,7 @@ function toast(text) {
 /** Runs something the person asked for and shows what went wrong, if anything. */
 const attempt = (fn) => async (...a) => { try { return await fn(...a); } catch (err) { toast(err.message); } };
 
+const lockName = () => (state.system === 'linux' ? 'your computer\'s keyring' : 'your Windows account');
 const folderName = (p) => p?.split(/[\\/]/).filter(Boolean).at(-1) ?? '';
 const short = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n));
 
@@ -423,7 +424,7 @@ function showInstall(e) {
     facts && el('p', { className: 'status', textContent: facts }),
     el('p', { className: 'warn', textContent: web ? `What the model sends it goes to ${new URL(what).host}.` : 'It runs as a program with full access to this computer. Only allow it if you trust it.' }),
     ...(away ? [el('p', { textContent: 'It needs a key, so answer this on your computer.' })] : boxes.map((b) => el('label', { className: 'key' }, b.name, b))),
-    keys.length > 0 && !away && el('p', { className: 'status', textContent: 'Keys are locked with your Windows account. The model never sees them.' }),
+    keys.length > 0 && !away && el('p', { className: 'status', textContent: `Keys are locked with ${lockName()}. The model never sees them.` }),
     el('div', { className: 'row' }, !away && el('button', { className: 'primary', textContent: 'Allow' }), el('button', { type: 'button', className: 'quiet', textContent: 'Don\'t allow', onclick: attempt(() => call('approve', e.id, false)) })));
   card.append(form);
   lift(card);
@@ -763,8 +764,8 @@ async function drawPhone() {
     for (const d of p.devices) parts.push(el('div', { className: 'row device' }, el('span', { textContent: `${d.name}, added ${when(d.added)}, last used ${when(d.seen)}` }), button('Remove', () => call('phoneRemove', d.id))),
       d.ready && el('label', { className: 'choice' }, el('input', { type: 'checkbox', checked: d.notify, onchange: attempt((e) => call('phoneNotify', d.id, e.target.checked)) }), `Send notifications to this ${d.name}`));
     const choice = (key, text) => el('label', { className: 'choice' }, el('input', { type: 'checkbox', checked: p[key], onchange: attempt((e) => call('phoneOptions', { [key]: e.target.checked })) }), text);
-    parts.push(choice('autostart', 'Start with Windows, so it is always there'), choice('awake', 'Keep this computer awake while phone access is on'),
-      say('Closing the window leaves the app running by the clock. Your phone can\'t reach a computer that is asleep, off or signed out, and closing a laptop\'s lid usually puts it to sleep.'));
+    parts.push(choice('autostart', state.system === 'win32' ? 'Start with Windows, so it is always there' : 'Start when you sign in, so it is always there'), choice('awake', 'Keep this computer awake while phone access is on'),
+      say(`Closing the window leaves the app running${state.system === 'win32' ? ' by the clock' : '. Open it again to get the window back'}. Your phone can't reach a computer that is asleep, off or signed out, and closing a laptop's lid usually puts it to sleep.`));
   }
   box.replaceChildren(...parts.filter(Boolean));
 }
@@ -942,7 +943,7 @@ const restart = attempt(async () => {
 async function drawUpdates() {
   const u = await call('update');
   running ??= u.current;
-  $('restart').hidden = u.status !== 'ready';
+  $('restart').hidden = u.status !== 'ready' || Boolean(state.remote && u.password);
   // On the computer this is under Settings, About.
   $('look').hidden = !state.remote || !u.possible || u.status === 'ready';
   $('look').disabled = ['checking', 'downloading'].includes(u.status);
@@ -952,7 +953,7 @@ async function drawUpdates() {
   if (!box) return;
   const say = {
     checking: 'Looking for a new version', latest: 'You have the newest version.', error: u.error,
-    downloading: `Downloading ${u.version}: ${u.percent}%. You can keep working.`, ready: `Version ${u.version} is ready. It goes in when you restart, or when you next close the app. Your settings, keys and chats stay.`,
+    downloading: `Downloading ${u.version}: ${u.percent}%. You can keep working.`, ready: `Version ${u.version} is ready. ${u.password ? 'Restarting asks for your computer\'s password' : 'It goes in when you restart, or when you next close the app'}. Your settings, keys and chats stay.`,
   }[u.status];
   const wait = ['checking', 'downloading'].includes(u.status);
   box.replaceChildren(...[el('h3', { textContent: 'NinjaCtrl Harness' }), el('p', { className: 'status', textContent: `Version ${u.current}` }),
@@ -1047,7 +1048,7 @@ async function drawSettings() {
   const name = el('input', { placeholder: 'Name', ariaLabel: 'Service name' });
   const url = el('input', { placeholder: 'https://example.com/v1', ariaLabel: 'Service address', spellcheck: false });
   $('settings-body').replaceChildren(
-    el('p', { textContent: 'Keys are locked with your Windows account and stay on this computer. Messages, and any files a model reads, go to the service you pick. With Ollama or LM Studio on this computer, they stay here.' }),
+    el('p', { textContent: `Keys are locked with ${lockName()} and stay on this computer. Messages, and any files a model reads, go to the service you pick. With Ollama or LM Studio on this computer, they stay here.` }),
     ...services, warn,
     el('section', {}, el('h3', { textContent: 'Add another service' }), el('p', { textContent: 'Works with any service that offers an OpenAI-compatible address.' }),
       el('form', { className: 'row', onsubmit: redo((e) => { e.preventDefault(); return call('addProvider', { name: name.value, baseURL: url.value }); }) }, name, url, el('button', { className: 'primary', textContent: 'Add' }))),

@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, powerSaveBlocker, safeStorage, shell, Tray } from 'electron';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import electronUpdater from 'electron-updater';
@@ -6,9 +7,15 @@ import qrcode from 'qrcode-generator';
 import { Harness } from './core/harness.js';
 import { Remote, phoneCalls } from './core/remote.js';
 import { Updates } from './core/updates.js';
+import { cleanEnv, knowsKeyring, setAutostart, shellPath } from './core/linux.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const page = pathToFileURL(path.join(here, 'ui', 'index.html')).href;
+const LINUX = process.platform === 'linux';
+if (LINUX) {
+  cleanEnv(process.env);
+  if (!knowsKeyring(process.env) && !app.commandLine.hasSwitch('password-store')) app.commandLine.appendSwitch('password-store', 'gnome-libsecret');
+}
 if (process.env.HARNESS_DATA) app.setPath('userData', process.env.HARNESS_DATA);
 
 let win;
@@ -116,12 +123,13 @@ function phoneChanged() {
   if (on && stay && awake === null) awake = powerSaveBlocker.start('prevent-app-suspension');
   else if (!(on && stay) && awake !== null) { powerSaveBlocker.stop(awake); awake = null; }
   if (app.isPackaged && process.platform === 'win32') app.setLoginItemSettings({ openAtLogin: on && autostart, args: ['--hidden'] });
+  if (app.isPackaged && LINUX) setAutostart(on && autostart, process.env.APPIMAGE ?? process.execPath).catch((err) => tell({ type: 'phone', error: `Starting with your desktop couldn't be set: ${err.message}` }));
   tell({ type: 'phone' });
 }
 
 function open(hidden = false) {
   win = new BrowserWindow({
-    width: 1180, height: 800, minWidth: 720, minHeight: 520, backgroundColor: '#071c40', title: 'NinjaCtrl Harness', show: !hidden,
+    width: 1180, height: 800, minWidth: 720, minHeight: 520, backgroundColor: '#071c40', title: 'NinjaCtrl Harness', show: !hidden, ...(LINUX && { icon: path.join(here, 'ui', 'logo.png') }),
     webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -130,8 +138,17 @@ function open(hidden = false) {
   win.loadURL(page);
 }
 
+/** What replaces the installed app with a new version, or null where that isn't possible. */
+function updaterHere() {
+  if (!app.isPackaged) return null;
+  if (process.platform === 'win32') return electronUpdater.autoUpdater;
+  if (LINUX && process.env.APPIMAGE) return new electronUpdater.AppImageUpdater();
+  return LINUX && existsSync(path.join(process.resourcesPath, 'package-type')) ? new electronUpdater.DebUpdater() : null;
+}
+
 async function start() {
   if (app.isPackaged) Menu.setApplicationMenu(null);
+  if (LINUX && app.isPackaged) process.env.PATH = await shellPath(process.env);
   harness = new Harness({
     dataDir: app.getPath('userData'),
     lock: {
@@ -155,7 +172,11 @@ async function start() {
   await remote.start();
   // Only for tests: a stand-in for the updater.
   const pretend = !app.isPackaged && process.env.HARNESS_UPDATER ? (await import(process.env.HARNESS_UPDATER)).default : null;
-  updates = new Updates({ updater: app.isPackaged && process.platform === 'win32' ? electronUpdater.autoUpdater : pretend, current: app.getVersion(), auto: () => harness.state().settings.autoUpdate, changed: () => { tell({ type: 'update' }); remote.send({ type: 'update' }); } });
+  updates = new Updates({
+    updater: updaterHere() ?? pretend, password: app.isPackaged && LINUX && !process.env.APPIMAGE,
+    // An AppImage opens its new version while this one is still closing.
+    before: () => { if (process.env.APPIMAGE) app.releaseSingleInstanceLock(); },
+    current: app.getVersion(), auto: () => harness.state().settings.autoUpdate, changed: () => { tell({ type: 'update' }); remote.send({ type: 'update' }); } });
   updates.start();
   phoneChanged();
   open(process.argv.includes('--hidden') && remote.options.on);

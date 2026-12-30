@@ -11,6 +11,7 @@ import { Harness } from '../src/core/harness.js';
 import { phoneCalls } from '../src/core/remote.js';
 import { Node } from '../src/core/node.js';
 import { runCommand } from '../src/core/tools.js';
+import { bareComputer } from './bare.mjs';
 
 const windows = process.platform === 'win32';
 const tmp = () => fs.mkdtemp(path.join(os.tmpdir(), 'harness-'));
@@ -148,13 +149,15 @@ test('a model can ask to sign in, which always asks first', { skip: windows }, a
   assert.match(h.chat(id).messages[2].results[0].output, /Signed in to GitHub as octo/);
 });
 
-test('without Git, gh or Node.js on the computer, the app gets its own copies and commands use them', { skip: !(process.env.REAL_TUNNEL && windows) }, async (t) => {
+test('without Git, gh or Node.js on the computer, the app gets its own copies and commands use them', { skip: !process.env.REAL_TUNNEL }, async (t) => {
   noKey(t);
-  setEnv(t, { PATH: `${process.env.SystemRoot}\\System32;${process.env.SystemRoot};${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0`, GCM_INTERACTIVE: '0' });
+  setEnv(t, { PATH: await bareComputer(), GCM_INTERACTIVE: '0' });
   const dataDir = await tmp();
   const folder = await tmp();
   const g = new GitHub({ dataDir, fetch, node: new Node({ dataDir, fetch }), chosen: () => null, choose: async () => {} });
   const run = async (command) => runCommand(command, { ...await g.prepare(command, folder), folder });
+  // On Linux, the part that signs in only comes once someone wants to.
+  if (!windows) { assert.equal((await g.git({ download: false })).folder, null); await g.git(); }
   const out = (await run('git init -q; git -c "alias.hi=!echo hooks work" hi; git credential-manager --version; gh --version; node --version; npm --version')).output;
   console.log(out);
   assert.match(out, /hooks work[\s\S]*\d+\.\d+\.\d+[\s\S]*gh version 2\.108\.0[\s\S]*v24\.24\.0[\s\S]*Exit code 0/);

@@ -13,6 +13,8 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const { _electron, chromium, devices } = require('playwright');
 const built = process.argv[2];
+/** Whether keys can be stored for real: always on Windows, and on Linux with a keyring. */
+const keeps = process.platform === 'win32' || Boolean(process.env.KEYRING);
 const shots = process.env.SHOTS;
 const data = await fs.mkdtemp(path.join(os.tmpdir(), 'harness-data-'));
 const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'website-'));
@@ -79,7 +81,7 @@ watch();
 
 /** Links a stand-in for Cloudflare, adds an emulated phone, and answers a question from it. */
 async function phone() {
-  if (process.platform === 'linux') await app.evaluate(({ safeStorage }) => safeStorage.setUsePlainTextEncryption(true));
+  if (!keeps) await app.evaluate(({ safeStorage }) => safeStorage.setUsePlainTextEncryption(true));
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Phone', exact: true }).click();
   await page.getByRole('button', { name: 'Link Cloudflare' }).waitFor();
@@ -253,7 +255,7 @@ async function phoneSettings(p) {
   const size = p.viewportSize();
   await p.getByText('Keys and addresses can only be changed at your computer.').waitFor();
   assert.equal(await p.locator('#settings-body input:not([type=number])').count(), 0);
-  if (process.platform === 'win32') await p.locator('.device').filter({ hasText: 'OpenRouter' }).getByText('$12.40 left').waitFor();
+  if (keeps) await p.locator('.device').filter({ hasText: 'OpenRouter' }).getByText('$12.40 left').waitFor();
   await tab('Rules');
   await p.getByLabel('Rules for all chats').fill('Written on the phone.');
   await p.getByRole('button', { name: 'Save rules' }).click();
@@ -392,7 +394,7 @@ async function toolsAndModels() {
   await page.getByLabel('Message').fill('Use the helper server');
   await page.keyboard.press('Enter');
   await page.getByText('Add Helper to this app?').waitFor();
-  if (process.platform === 'linux') await app.evaluate(({ safeStorage }) => safeStorage.setUsePlainTextEncryption(true));
+  if (!keeps) await app.evaluate(({ safeStorage }) => safeStorage.setUsePlainTextEncryption(true));
   await page.getByLabel('HELPER_TOKEN').fill('typed-secret');
   await shot('23-install');
   await page.getByRole('button', { name: 'Allow', exact: true }).click();
@@ -436,7 +438,7 @@ try {
   await page.getByRole('button', { name: 'Save address' }).first().click();
   await page.waitForTimeout(400);
   await shot('2-settings');
-  if (process.platform === 'win32') {
+  if (keeps) {
     await page.getByLabel('OpenRouter key').fill('sk-window-test');
     await page.getByLabel('OpenRouter key').press('Enter');
     await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Remove key'), null, { timeout: 60000 }).catch(() => {});
@@ -445,7 +447,7 @@ try {
     assert.doesNotMatch(saved, /sk-window-test/);
   }
   // The installed app never uses the stand-in for OpenRouter, so this is for the development copy.
-  if (process.platform === 'win32' && !built) {
+  if (keeps && !built) {
     // The balance shows beside the service, and drops below an amount the person sets.
     const balance = page.locator('#settings-body section').filter({ has: page.getByRole('heading', { name: 'OpenRouter', exact: true }) }).locator('.balance');
     await balance.getByText('$12.40 left').waitFor();
@@ -548,7 +550,7 @@ try {
   await app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ filePaths: [f] }); }, folder);
   await toolsAndModels();
   await page.evaluate((f) => window.harness.call('repoFolder', f), await fs.mkdtemp(path.join(os.tmpdir(), 'repositories-')));
-  if (process.platform === 'win32' && !built) {
+  if (keeps && !built) {
     // The service in use shows its balance in the line at the top.
     const use = async (model) => { await page.evaluate((m) => window.harness.call('set', { model: m }), model); await page.locator('#chats .current .chat').click(); };
     await use({ provider: 'openrouter', id: 'some/model' });

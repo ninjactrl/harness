@@ -6,6 +6,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { bareComputer } from './bare.mjs';
 import { Harness } from '../src/core/harness.js';
 import { parseServers, splitCommand } from '../src/core/mcp.js';
 import { npmPackage } from '../src/core/setup.js';
@@ -276,10 +277,10 @@ test('commands that come with Node.js are recognised', () => {
   assert.equal(needsNode('uvx', ['node']), null);
 });
 
-test('without Node.js on the computer, the app gets its own copy and an npx server runs', { skip: !(process.env.REAL_TUNNEL && process.platform === 'win32') }, async (t) => {
+test('without Node.js on the computer, the app gets its own copy and an npx server runs', { skip: !process.env.REAL_TUNNEL }, async (t) => {
   const { h, last, id } = await setup(t, [{ call: ['demo__echo', { message: 'own node' }] }, { text: 'ok' }]);
   const before = process.env.PATH;
-  process.env.PATH = `${process.env.SystemRoot}\\System32;${process.env.SystemRoot}`;
+  process.env.PATH = await bareComputer();
   t.after(() => { process.env.PATH = before; });
   await h.mcp.add('npx -y @modelcontextprotocol/server-everything@2.5.1', 'Demo');
   assert.equal(status(h), 'starting');

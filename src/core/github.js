@@ -15,6 +15,17 @@ const GH = {
   x64: { url: 'https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_windows_amd64.zip', sha256: 'fbf16c540c4c167fd0b55da15e52cd62ee47a36bdb54e3092583699eff301ef7' },
   arm64: { url: 'https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_windows_arm64.zip', sha256: 'b5c83ab9c836e89ebbe779902495565903b9eddf98688c7bf4af8898693c087e' },
 };
+const GH_LINUX = {
+  x64: { url: 'https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.tar.gz', sha256: '09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e', inner: 'gh_2.108.0_linux_amd64' },
+  arm64: { url: 'https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_arm64.tar.gz', sha256: '46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466df02', inner: 'gh_2.108.0_linux_arm64' },
+};
+/** Linux has Git from its own makers, but rarely the part that signs in. */
+const MANAGER = {
+  x64: { url: 'https://github.com/git-ecosystem/git-credential-manager/releases/download/v3.0.2/gcm-linux-x64-3.0.2.tar.gz', sha256: 'b8e59e22a830006ca4d93e34513effbb2d9fc0c45d9ccf40395eaab7c4c1b97e' },
+  arm64: { url: 'https://github.com/git-ecosystem/git-credential-manager/releases/download/v3.0.2/gcm-linux-arm64-3.0.2.tar.gz', sha256: '650360154f92bfdd4e836043453410385fb53c06630280aabcb8ece6143a1706' },
+};
+const LINUX = process.platform === 'linux';
+const NO_GIT = `Git is not installed.${LINUX ? ' Install it with your system\'s software app, then try again.' : ''}`;
 const SIGN_IN_MINUTES = 10;
 const USER = 'credential.https://github.com.username';
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
@@ -39,16 +50,18 @@ export class GitHub {
   constructor({ dataDir, fetch, node, chosen, choose, changed = () => {} }) {
     Object.assign(this, { fetch, node, chosen, choose, changed });
     this.ownGit = new Program({ name: 'Git', dir: path.join(dataDir, 'git'), file: path.join('cmd', 'git.exe'), arch: (a) => GIT[a], fetch });
-    this.ownGh = new Program({ name: 'GitHub\'s gh', dir: path.join(dataDir, 'gh'), file: path.join('bin', 'gh.exe'), arch: (a) => GH[a], fetch });
+    this.ownGh = new Program({ name: 'GitHub\'s gh', dir: path.join(dataDir, 'gh'), file: path.join('bin', LINUX ? 'gh' : 'gh.exe'), arch: (a) => (LINUX ? GH_LINUX : GH)[a], fetch });
+    this.ownManager = new Program({ name: 'Git Credential Manager', dir: path.join(dataDir, 'gcm'), file: 'git-credential-manager', arch: (a) => MANAGER[a], fetch });
   }
 
   state() { return { ...this.#s, accounts: [...this.#s.accounts] }; }
   #to(changes) { Object.assign(this.#s, changes); this.changed(); }
 
-  /** Runs a program without a window. Returns { code, out }. */
-  #run(file, args, { input = '', env = {}, cwd, minutes = 1 } = {}) {
+  /** Runs a program without a window. program is a file, or what git() gives. Returns { code, out }. */
+  #run(program, args, { input = '', env = {}, cwd, minutes = 1 } = {}) {
+    const { file, env: own } = typeof program === 'string' ? { file: program } : program;
     return new Promise((resolve) => {
-      const child = spawn(file, args, { cwd, windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...env } });
+      const child = spawn(file, args, { cwd, windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...own, ...env } });
       let out = '';
       let problem = '';
       const timer = setTimeout(() => stopTree(child), minutes * 60_000);
@@ -63,14 +76,30 @@ export class GitHub {
     });
   }
 
+  /** Git for work that needs no sign-in. */
+  async plainGit() {
+    if (process.platform === 'win32') return this.git();
+    const file = await which('git', process.env);
+    return file && { file };
+  }
+
+  /** On Linux: this computer's Git with the app's own copy of the part that signs in, once someone wanted to. */
+  async #withManager(file, download) {
+    if (!download && !await this.ownManager.has()) return { file, folder: null };
+    const folder = await this.ownManager.folder();
+    const chosen = process.env.GCM_CREDENTIAL_STORE || (await this.#run(file, ['config', '--get', 'credential.credentialStore'])).out;
+    return this.#git = { file, folder, env: { PATH: [folder, process.env.PATH].join(path.delimiter), ...(!chosen && { GCM_CREDENTIAL_STORE: 'secretservice' }) } };
+  }
+
   /** The Git to use: this computer's, unless it has none or one that can't sign in. */
   async git({ download = true } = {}) {
     if (this.#git) return this.#git;
     const file = await which('git', process.env);
     if (file && (await this.#run(file, ['credential-manager', '--version'])).code === 0) return this.#git = { file, folder: null };
+    if (LINUX && file) return this.#withManager(file, download);
     if (process.platform !== 'win32') return file && { file, folder: null };
     if (!download && !await this.ownGit.has()) return null;
-    const folder = path.join(await this.ownGit.get(), 'cmd');
+    const folder = await this.ownGit.folder();
     return this.#git = { file: path.join(folder, 'git.exe'), folder };
   }
 
@@ -79,7 +108,7 @@ export class GitHub {
     const git = await this.git({ download }).catch(() => null);
     if (!git) return this.#to({ status: 'out', accounts: [], login: null });
     // It prints the list where errors usually go, so both places are read.
-    const { code, out, problem } = await this.#run(git.file, ['credential-manager', 'github', 'list']);
+    const { code, out, problem } = await this.#run(git, ['credential-manager', 'github', 'list']);
     const accounts = code === 0 ? `${out}\n${problem}`.split(/\r?\n/).map((l) => l.trim()).filter((l) => /^[\w-]{1,100}$/.test(l)) : [];
     const login = accounts.includes(this.chosen()) ? this.chosen() : accounts[0] ?? null;
     if (['getting', 'signin'].includes(this.#s.status) && !download) return;
@@ -102,10 +131,10 @@ export class GitHub {
     try {
       this.#to({ status: 'getting', error: null });
       const git = await this.git();
-      if (!git) throw new Error('Git is not installed.');
+      if (!git) throw new Error(NO_GIT);
       if (this.#cancelled) throw new Error('Cancelled.');
       this.#to({ status: 'signin' });
-      const { code, problem } = await this.#run(git.file, ['credential-manager', 'github', 'login', '--browser'], { minutes: SIGN_IN_MINUTES });
+      const { code, problem } = await this.#run(git, ['credential-manager', 'github', 'login', '--browser'], { minutes: SIGN_IN_MINUTES });
       if (this.#cancelled) throw new Error('Cancelled.');
       if (code !== 0) throw new Error(problem.split('\n')[0].replace(/^fatal:\s*/i, '') || 'GitHub\'s sign-in wasn\'t finished. Try again.');
       await this.refresh({ download: true });
@@ -124,7 +153,7 @@ export class GitHub {
   async signOut(login) {
     const git = await this.git({ download: false });
     if (!git || !this.#s.accounts.includes(login)) return;
-    const { code, problem } = await this.#run(git.file, ['credential-manager', 'github', 'logout', login]);
+    const { code, problem } = await this.#run(git, ['credential-manager', 'github', 'logout', login]);
     if (code !== 0) throw new Error(problem.split('\n')[0] || 'Signing out didn\'t work.');
     this.#people.delete(login);
     await this.refresh();
@@ -134,7 +163,7 @@ export class GitHub {
   async #token(login) {
     const git = await this.git({ download: false });
     if (!git || !login) return null;
-    const { out } = await this.#run(git.file, ['credential-manager', 'get'], { input: `protocol=https\nhost=github.com\nusername=${login}\n\n`, env: { GCM_INTERACTIVE: '0' } });
+    const { out } = await this.#run(git, ['credential-manager', 'get'], { input: `protocol=https\nhost=github.com\nusername=${login}\n\n`, env: { GCM_INTERACTIVE: '0' } });
     return /^password=(.+)$/m.exec(out)?.[1].trim() ?? null;
   }
 
@@ -189,14 +218,14 @@ export class GitHub {
     const files = await fs.readdir(folder).catch(() => []);
     if (files.length) throw new Error(`${folder} already has other files in it. Move them, or pick another place under Settings, GitHub.`);
     const git = await this.git();
-    if (!git) throw new Error('Git is not installed.');
+    if (!git) throw new Error(NO_GIT);
     const { accounts, login } = this.#s;
     const as = accounts.includes(account) ? account : accounts.find((a) => same(a, owner)) ?? login;
     // Downloaded beside its final place and moved in, so half a repository is never opened.
     const part = `${short}.part-${randomUUID().slice(0, 8)}`;
     const parent = path.dirname(folder);
     await fs.mkdir(parent, { recursive: true });
-    const { code, problem } = await this.#run(git.file, ['clone', ...(as ? ['-c', `${USER}=${as}`] : []), '--', `https://github.com/${owner}/${short}.git`, part], { cwd: parent, env: this.#login(as), minutes: 20 });
+    const { code, problem } = await this.#run(git, ['clone', ...(as ? ['-c', `${USER}=${as}`] : []), '--', `https://github.com/${owner}/${short}.git`, part], { cwd: parent, env: this.#login(as), minutes: 20 });
     if (code !== 0) {
       await fs.rm(path.join(parent, part), { recursive: true, force: true });
       throw new Error(`The repository wasn't downloaded: ${problem.split('\n').filter((l) => /^(fatal|error|remote)/i.test(l)).at(-1) ?? 'Git stopped.'}`);
@@ -210,9 +239,9 @@ export class GitHub {
   async #accountOf(git, cwd) {
     const { accounts, login } = this.#s;
     if (accounts.length < 2) return login;
-    const saved = await this.#run(git.file, ['config', '--local', '--get', USER], { cwd });
+    const saved = await this.#run(git, ['config', '--local', '--get', USER], { cwd });
     if (accounts.includes(saved.out)) return saved.out;
-    const { out } = await this.#run(git.file, ['remote', 'get-url', 'origin'], { cwd });
+    const { out } = await this.#run(git, ['remote', 'get-url', 'origin'], { cwd });
     const owner = /github\.com[/:]([\w-]+)\//i.exec(out)?.[1];
     return accounts.find((a) => owner && same(a, owner)) ?? login;
   }
@@ -227,24 +256,25 @@ export class GitHub {
     const folders = [];
     const hide = [];
     const notes = [];
-    const get = async (name, program, ...inner) => {
-      if (process.platform !== 'win32' || await which(name, process.env)) return;
-      try { folders.push(path.join(await program.get(), ...inner)); } catch (err) { notes.push(err.message); }
+    const get = async (name, program) => {
+      if (!['win32', 'linux'].includes(process.platform) || await which(name, process.env)) return;
+      try { folders.push(await program.folder()); } catch (err) { notes.push(err.message); }
     };
     if (uses(command, 'node', 'npm', 'npx')) await get('node', this.node);
     const gh = uses(command, 'gh');
     if (!gh && !uses(command, 'git')) return { env, folders, hide, notes };
     let git = null;
-    try { git = await this.git(); } catch (err) { notes.push(err.message); }
+    try { git = await this.git({ download: !LINUX }); } catch (err) { notes.push(err.message); }
     if (git?.folder) folders.push(git.folder);
-    if (gh) await get('gh', this.ownGh, 'bin');
+    if (git?.env?.GCM_CREDENTIAL_STORE) env.GCM_CREDENTIAL_STORE = git.env.GCM_CREDENTIAL_STORE;
+    if (gh) await get('gh', this.ownGh);
     env.GIT_TERMINAL_PROMPT = '0';
     if (!git) return { env, folders, hide, notes };
     if (!this.#s.login) await this.refresh();
-    const more = git.folder ? [['url.https://github.com/.insteadOf', 'git@github.com:']] : [];
+    const more = git.folder && !LINUX ? [['url.https://github.com/.insteadOf', 'git@github.com:']] : [];
     const login = this.#s.login && await this.#accountOf(git, cwd);
     if (login) {
-      const has = await this.#run(git.file, ['config', '--get', 'user.email'], { cwd });
+      const has = await this.#run(git, ['config', '--get', 'user.email'], { cwd });
       if (!has.out) await this.#person(login).then((p) => more.push(['user.name', p.name], ['user.email', p.email]), () => {});
       // Only gh gets the key. Git asks Windows for it by itself.
       const token = gh && !process.env.GH_TOKEN && await this.#token(login);
