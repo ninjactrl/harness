@@ -1,5 +1,13 @@
 # What's new
 
+## 1.2.0
+
+- NinjaCtrl Harness now runs on Linux, on computers with an Intel or AMD processor. It does what the Windows app does, phone access, undo and updates included.
+- On Ubuntu, Debian and Linux Mint, download `NinjaCtrl-Harness.deb` and open it. On other systems, download `NinjaCtrl-Harness.AppImage`, allow it to run as a program in its properties, and open it.
+- Keys are locked with your computer's keyring, such as GNOME Keyring or KWallet. Without one, the app doesn't save keys.
+- The `.deb` asks for your computer's password when it updates, so that has to be done at the computer. The AppImage updates without it.
+- Nothing changes on Windows.
+
 ## 1.1.1
 
 - The app has its own icon: a green chat bubble with ninja eyes. It is on the app, the installer, by the clock, in notifications and on your phone's home screen.

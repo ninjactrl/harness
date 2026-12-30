@@ -62,6 +62,8 @@ function toolName(prefix, name) {
   return `${full.slice(0, 57)}_${createHash('sha256').update(name).digest('hex').slice(0, 6)}`;
 }
 
+/** On Linux, a server that opens a window, such as a web browser, has to know where the screen is. */
+const SCREEN = () => (process.platform === 'linux' ? Object.fromEntries(['DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'XDG_RUNTIME_DIR', 'XDG_CURRENT_DESKTOP', 'DBUS_SESSION_BUS_ADDRESS', 'LANG'].filter((k) => process.env[k]).map((k) => [k, process.env[k]])) : {});
 /** Claude refuses these at the top of a schema. The server still checks what it is sent. */
 function plainSchema({ $schema, anyOf, oneOf, allOf, ...rest } = {}) { return { ...rest, type: 'object', properties: rest.properties ?? {} }; }
 
@@ -268,12 +270,12 @@ export class Mcp {
     const secret = this.#secret(s);
     r.hide = Object.values({ ...secret.env, ...secret.headers }).filter((v) => v.length > 5);
     if (!s.url) {
-      const env = { ...getDefaultEnvironment(), ...secret.env };
+      const env = { ...getDefaultEnvironment(), ...SCREEN(), ...secret.env };
       const js = needsNode(s.command, s.args);
-      if (js && process.platform === 'win32' && !await which(js, env)) {
+      if (js && ['win32', 'linux'].includes(process.platform) && !await which(js, env)) {
         r.status = 'node';
         this.changed();
-        env.PATH = [await this.node.get(), env.PATH].filter(Boolean).join(path.delimiter);
+        env.PATH = [await this.node.folder(), env.PATH].filter(Boolean).join(path.delimiter);
         if (this.#live.get(s.id) !== r) throw new Error('Cancelled.');
         r.status = 'starting';
         this.changed();

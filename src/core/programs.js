@@ -5,6 +5,9 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
+/** What to do on Linux when keys can't be stored. Windows always can. */
+export const KEYRING = process.platform === 'linux' ? ' Install or unlock a keyring, such as GNOME Keyring or KWallet, then restart the app.' : '';
+
 /** Where a command would be found, or null. */
 export async function which(command, env) {
   const windows = process.platform === 'win32';
@@ -28,7 +31,9 @@ export class Program {
   get() { return this.#job ??= this.#get().finally(() => { this.#job = null; }); }
 
   get #from() { return this.arch(process.arch === 'arm64' ? 'arm64' : 'x64'); }
-  get #home() { return path.join(this.dir, path.basename(this.#from.url, '.zip')); }
+  get #home() { return path.join(this.dir, path.basename(this.#from.url).replace(/\.(zip|tar\.gz)$/, '')); }
+  /** Where its programs are, to put on the path. */
+  async folder() { return path.dirname(path.join(await this.get(), this.file)); }
   has() { return fs.stat(path.join(this.#home, this.file)).then(() => true, () => false); }
 
   async #get() {
@@ -46,9 +51,9 @@ export class Program {
     const tmp = path.join(this.dir, `new-${randomUUID().slice(0, 8)}`);
     await fs.mkdir(path.join(tmp, 'out'), { recursive: true });
     try {
-      await fs.writeFile(path.join(tmp, 'program.zip'), data);
+      await fs.writeFile(path.join(tmp, 'program'), data);
       // Windows has its own tar, which reads zip files. The full path keeps any other tar out of it.
-      await promisify(execFile)(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe'), ['-xf', path.join('..', 'program.zip')], { cwd: path.join(tmp, 'out'), windowsHide: true });
+      await promisify(execFile)(process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar', ['-xf', path.join('..', 'program')], { cwd: path.join(tmp, 'out'), windowsHide: true });
       await fs.rename(path.join(tmp, 'out', inner), home);
     } finally { await fs.rm(tmp, { recursive: true, force: true }); }
     return home;

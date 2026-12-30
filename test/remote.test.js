@@ -260,7 +260,7 @@ test('a taken address is explained and nothing is left behind; a sign-in can be 
   assert.deepEqual([other.remote.state().status, other.remote.state().error], ['off', null]);
 });
 
-test('Cloudflare\'s real program downloads, matches its fingerprint and offers a sign-in page', { skip: !(process.env.REAL_TUNNEL && process.platform === 'win32') }, async (t) => {
+test('Cloudflare\'s real program downloads, matches its fingerprint and offers a sign-in page', { skip: !process.env.REAL_TUNNEL }, async (t) => {
   const { options } = await setup(t);
   const remote = new Remote({ ...options, program: null });
   await remote.start();

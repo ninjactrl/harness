@@ -7,12 +7,13 @@ export class Updates {
   #s = { status: 'idle', version: null, notes: '', percent: 0, error: null };
   #asked = false;
 
-  /** updater is electron-updater's, or null where the app can't replace itself. auto() says whether to look without being asked. */
-  constructor({ updater, current, auto = () => true, changed = () => {} }) {
-    Object.assign(this, { updater, current, auto, changed });
+  /** updater is electron-updater's, or null where the app can't replace itself. auto() says whether to look without being asked. password means the system asks for it to install. before() runs right before the app is replaced. */
+  constructor({ updater, current, auto = () => true, changed = () => {}, password = false, before = () => {} }) {
+    Object.assign(this, { updater, current, auto, changed, password, before });
     if (!updater) return;
     updater.autoDownload = true;
-    updater.autoInstallOnAppQuit = true;
+    // Closing the app shouldn't end in a question for a password.
+    updater.autoInstallOnAppQuit = !password;
     updater.logger = null;
     updater.on('update-available', (i) => this.#to({ status: 'downloading', percent: 0, version: i.version, notes: this.#notes(i.releaseNotes) }));
     updater.on('download-progress', (p) => { const percent = Math.floor(p.percent); if (percent !== this.#s.percent) this.#to({ percent }); });
@@ -30,7 +31,7 @@ export class Updates {
 
   stop() { clearTimeout(this.first); clearInterval(this.daily); }
 
-  state() { return { ...this.#s, current: this.current, possible: Boolean(this.updater) }; }
+  state() { return { ...this.#s, current: this.current, possible: Boolean(this.updater), password: this.password }; }
 
   check() {
     if (!this.updater) throw new Error('Only the installed app can update itself.');
@@ -51,7 +52,8 @@ export class Updates {
   install() {
     if (this.#s.status !== 'ready') throw new Error('There is no update to install yet.');
     // A phone that asked for this gets its answer before the app goes.
-    setTimeout(() => this.updater.quitAndInstall(true, true), 500);
+    this.#asked = true;
+    setTimeout(() => { this.before(); this.updater.quitAndInstall(true, true); }, 500);
   }
 
   #failed(err) {

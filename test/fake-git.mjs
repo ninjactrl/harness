@@ -2,6 +2,15 @@
 // Stands in for Git with its credential manager. FAKE_GIT is a folder that holds its accounts and a log.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+// Save points use Git for real.
+if (process.env.GIT_DIR) {
+  const mine = path.dirname(fileURLToPath(import.meta.url));
+  const PATH = process.env.PATH.split(path.delimiter).filter((p) => p !== mine).join(path.delimiter);
+  process.exit(spawnSync('git', process.argv.slice(2), { stdio: 'inherit', env: { ...process.env, PATH } }).status ?? 1);
+}
 
 const args = process.argv.slice(2);
 const dir = process.env.FAKE_GIT;

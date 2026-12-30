@@ -1,10 +1,11 @@
 # Guide for AI models working on this app
 
-NinjaCtrl Harness is a Windows app for working with many AI models on your own files. The person you work for uses it every day, and may be running you inside it right now. Read `README.md` for what it does and `CHANGELOG.md` for how it got here.
+NinjaCtrl Harness is an app for Windows and Linux for working with many AI models on your own files. The person you work for uses it every day, and may be running you inside it right now. Read `README.md` for what it does and `CHANGELOG.md` for how it got here.
 
 ## Don't cut off your own job
 
 - **Never run `test/update.mjs` on the person's computer.** It installs an old version over their app, changes its settings and closes it. It is only for GitHub's test machine.
+- The same goes for `test/linux.sh` and `test/update-linux.mjs`, which install a package.
 - Never close `NinjaCtrl Harness.exe`, or all `node` or `electron` programs. Stop only what you started, by its process id.
 - Don't run the installer, and don't touch the app's own data in `%APPDATA%`.
 - `npm start` does nothing while the app is open. Give your copy its own data folder first: `$env:HARNESS_DATA = "$env:TEMP\harness-dev"; npm start`. It keeps running until it is closed, so start it in the background and stop it by its process id.
@@ -28,13 +29,14 @@ Electron and plain JavaScript modules. No build step, no framework, few dependen
 | `src/core/balances.js` | What is left with each service, and the low balance warning |
 | `src/core/releases.js` | The "Test and release on GitHub" switch: what models are told, and the workflow they set up |
 | `src/core/updates.js` | Updates |
+| `src/core/linux.js` | What only Linux needs: the path, the keyring and starting with the desktop |
 | `src/ui/` | The window. The phone shows the same page |
 
 A new call from the window goes in the list in `main.js`. A phone can only make the calls in `phoneCalls` in `remote.js`. Add one there only if it is safe for someone who has only the phone.
 
 ## Keep these true
 
-- Keys are locked with Windows and never reach the window, a phone, a model, a log or a file in plain text.
+- Keys are locked with Windows, or with the keyring on Linux, and never reach the window, a phone, a model, a log or a file in plain text.
 - File tools can't leave the project folder. Files that look like secrets ask first.
 - Text from files, web pages, commands and models is shown as text, never as HTML.
 - A phone can't see or change keys, and can't turn on full access.
@@ -61,11 +63,13 @@ node test/window.mjs     # works through the real app with a stand-in for the AI
 
 `test/window.mjs` opens its own window with its own data. It clears the clipboard, so say that before you run it. Open the screenshots it leaves in `dist\shots` with `view_picture` and look at every screen you changed, in light, dark and phone size. The person doesn't test for you: they try finished releases, so find the faults first. Add a test for what you change. Never skip or weaken a test to make it pass.
 
+To try something on Linux without releasing it, push it to another branch: GitHub then runs the same tests on Windows and Linux and publishes nothing.
+
 ## Release a version
 
 1. Raise `version` in `package.json` and in both places at the top of `package-lock.json`. Use the last number for fixes and the middle one for new features.
 2. Add a `## x.y.z` section at the top of `CHANGELOG.md`, in words for the people who use the app. It becomes the release page. Update `README.md`.
 3. Read the whole change with `git diff --cached` and check that nothing private is in it.
 4. Commit and push to `main`. Never force-push.
-5. GitHub tests the app on Windows and publishes it only if everything passes. That takes a while: get the run's number with `gh run list --commit <full commit id> --json databaseId,status`, follow it with `gh run watch <number> --exit-status` and a time limit of 900 seconds, and run that again if the time is up. If it fails, read `gh run view <number> --log-failed`, fix the cause and push again.
+5. GitHub tests the app on Windows and Linux and publishes it only if everything passes. That takes a while: get the run's number with `gh run list --commit <full commit id> --json databaseId,status`, follow it with `gh run watch <number> --exit-status` and a time limit of 900 seconds, and run that again if the time is up. If it fails, read `gh run view <number> --log-failed`, fix the cause and push again.
 6. Check that `gh release view` shows the new version before you say it is out.

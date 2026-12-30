@@ -1,6 +1,6 @@
 // Makes every icon from icon.svg. Run "node build/icons.mjs" after changing it. It needs Playwright.
 import { chromium } from 'playwright';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const rounded = readFileSync(new URL('icon.svg', import.meta.url), 'utf8');
 // Phones cut the corners themselves, so theirs fills the whole square and keeps the ninja clear of the edge.
@@ -37,6 +37,10 @@ save('icon.png', await png(rounded, 1024));
 save('../src/ui/logo.png', await png(rounded, 256));
 save('../src/ui/touch-icon.png', await png(square, 180, false));
 save('../src/ui/phone-icon.png', await png(square, 512, false));
+
+// Linux takes a folder with one picture for each size.
+mkdirSync(new URL('icons', import.meta.url), { recursive: true });
+for (const s of [16, 24, 32, 48, 64, 128, 256, 512]) save(`icons/${s}x${s}.png`, await png(rounded, s));
 
 const sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256];
 const pictures = [];

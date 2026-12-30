@@ -4,13 +4,16 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import { promises as fs } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { KEYRING } from './programs.js';
 import { checkSubscription, newKeys, noticeOf, push } from './push.js';
 
 /** Cloudflare's own tunnel program, fetched the first time it is needed and checked against this fingerprint. */
 const TUNNEL = {
-  url: 'https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-windows-amd64.exe',
-  sha256: '6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264',
-};
+  win32: { name: 'cloudflared-windows-amd64.exe', sha256: '6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264' },
+  linux: process.arch === 'arm64' ? { name: 'cloudflared-linux-arm64', sha256: '4dcab96c353485a9b7f3919c2762f2875560553469460c821a696b6f16e2d947' }
+    : { name: 'cloudflared-linux-amd64', sha256: '758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2' },
+}[process.platform];
+const TUNNEL_FROM = 'https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/';
 const PAGES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/remote.js': ['remote.js', 'text/javascript'], '/markdown.js': ['markdown.js', 'text/javascript'], '/notify.js': ['notify.js', 'text/javascript'], '/sw.js': ['sw.js', 'text/javascript'], '/manifest.json': ['manifest.json', 'application/manifest+json'], '/style.css': ['style.css', 'text/css'], '/logo.png': ['logo.png', 'image/png'], '/touch-icon.png': ['touch-icon.png', 'image/png'], '/phone-icon.png': ['phone-icon.png', 'image/png'], '/wordmark.png': ['wordmark.png', 'image/png'] };
 const COOKIE = '__Host-harness';
 const PAIR_MINUTES = 10;
@@ -38,7 +41,7 @@ export function phoneCalls(harness, updates = () => null) {
       const { rulesPhone, ...settings } = s.settings;
       // A server's address or command can hold something private, so a phone only gets its name and state.
       const mcp = s.mcp.map(({ id, name, on, status, tools }) => ({ id, name, on, status, tools: tools.filter((t) => t.on).length }));
-      return { remote: true, folders: folders(), settings, chats: s.chats, plugins: [], mcp, allowed: s.allowed, balances: s.settings.balancePhone ? s.balances : {}, github: s.github, providers: s.providers.map(({ id, name, type, needsKey, hasKey }) => ({ id, name, type, needsKey, hasKey })) };
+      return { remote: true, system: s.system, folders: folders(), settings, chats: s.chats, plugins: [], mcp, allowed: s.allowed, balances: s.settings.balancePhone ? s.balances : {}, github: s.github, providers: s.providers.map(({ id, name, type, needsKey, hasKey }) => ({ id, name, type, needsKey, hasKey })) };
     },
     set: ({ model, effort, mode, rules, maxSteps, showSteps, autoUpdate, ollamaContext, lowBalance }) => harness.set({ model, effort, mode: safe(mode), rules, maxSteps, showSteps, autoUpdate, ollamaContext, lowBalance }, true),
     checkBalance: (id, asked) => (harness.state().settings.balancePhone ? harness.checkBalance(id, asked) : {}),
@@ -47,7 +50,10 @@ export function phoneCalls(harness, updates = () => null) {
     mcpOn: (id, on) => harness.mcp.setOn(id, on),
     update: () => updates()?.state() ?? { possible: false },
     updateCheck: () => { updates().check(); },
-    updateInstall: () => updates().install(),
+    updateInstall: () => {
+      if (updates().state().password) throw new Error('This update asks for the computer\'s password. Press "Restart to update" at your computer.');
+      return updates().install();
+    },
     models: (id) => harness.models(id),
     setModel: (provider, id, changes) => harness.setModel(provider, id, changes),
     chat: (id) => harness.chat(id),
@@ -120,20 +126,31 @@ export class Remote {
 
   // ---- Cloudflare
 
+  get #programFile() { return path.join(this.dir, process.platform === 'win32' ? 'ninjactrl-tunnel.exe' : 'ninjactrl-tunnel'); }
+
+  /** A copy left over from a crash would answer some visits and lead nowhere. */
+  #stopLeftover() {
+    if (this.program || !TUNNEL) return null;
+    const [file, args] = process.platform === 'win32' ? ['taskkill', ['/F', '/IM', 'ninjactrl-tunnel.exe']] : ['pkill', ['-U', String(process.getuid()), '-f', `^${this.#programFile.replace(/[^\w/ -]/g, '\\$&')} `]];
+    return new Promise((r) => { spawn(file, args, { windowsHide: true, stdio: 'ignore' }).once('close', r).once('error', r); });
+  }
+
   async #program() {
     if (this.program) return this.program;
-    if (process.platform !== 'win32') throw new Error('Phone access only works on Windows for now.');
-    const file = path.join(this.dir, 'ninjactrl-tunnel.exe');
+    if (!TUNNEL) throw new Error('Phone access only works on Windows and Linux for now.');
+    const file = this.#programFile;
     const have = await fs.readFile(file).catch(() => null);
     if (have && hash(have) === TUNNEL.sha256) return { file, args: [] };
     let data;
     try {
-      const res = await this.fetch(TUNNEL.url, { signal: AbortSignal.timeout(300000) });
+      const res = await this.fetch(TUNNEL_FROM + TUNNEL.name, { signal: AbortSignal.timeout(300000) });
       if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
       data = Buffer.from(await res.arrayBuffer());
     } catch (err) { throw new Error(`Couldn't download Cloudflare's tunnel program: ${err.message}`); }
     if (hash(data) !== TUNNEL.sha256) throw new Error('The tunnel program that arrived is not the one Cloudflare published, so it was not used.');
-    await fs.writeFile(file, data);
+    // Swapped in, because a program that still runs can't be written over.
+    await fs.writeFile(`${file}.new`, data, { mode: 0o755 });
+    await fs.rename(`${file}.new`, file);
     return { file, args: [] };
   }
 
@@ -163,7 +180,7 @@ export class Remote {
   async link(address) {
     const name = String(address ?? '').trim().toLowerCase();
     if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/.test(name)) throw new Error('Use letters, numbers and dashes for the address, like harness.');
-    if (!this.lock.available()) throw new Error('This computer cannot store the Cloudflare sign-in safely, so nothing was linked.');
+    if (!this.lock.available()) throw new Error(`This computer cannot store the Cloudflare sign-in safely, so nothing was linked.${KEYRING}`);
     if (this.#status === 'linking') throw new Error('Already linking. Finish in your browser, or cancel.');
     if (this.#s.host) throw new Error('Cloudflare is already linked.');
     this.#loginUrl = null;
@@ -222,8 +239,7 @@ export class Remote {
     let credentials;
     try { credentials = this.lock.decrypt(this.#s.credentials); } catch { throw new Error('The saved Cloudflare sign-in can\'t be read on this computer. Unlink Cloudflare and link it again.'); }
     const port = await this.#listen();
-    // A copy left over from a crash would answer some visits and lead nowhere.
-    if (process.platform === 'win32' && !this.program) await new Promise((r) => { spawn('taskkill', ['/F', '/IM', 'ninjactrl-tunnel.exe'], { windowsHide: true, stdio: 'ignore' }).once('close', r).once('error', r); });
+    await this.#stopLeftover();
     const began = Date.now();
     const { child, ended } = await this.#spawn(['--no-autoupdate', '--url', `http://127.0.0.1:${port}`, 'run', this.#s.tunnel], {
       home: this.dir, env: { TUNNEL_CRED_CONTENTS: credentials },
