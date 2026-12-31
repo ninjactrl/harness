@@ -52,6 +52,35 @@ async function writeJson(file, data) {
   await fs.rename(tmp, file);
 }
 
+/** The history with no more than the newest `most` pictures in it, and a line where older ones were. */
+function newestPictures(history, most) {
+  if (!most) return history;
+  let room = most;
+  const note = `[From the app: older pictures are left out here, because this model takes at most ${most} at a time.]`;
+  const take = (images) => {
+    const kept = room ? images.slice(-room) : [];
+    room -= kept.length;
+    return { images: kept.length ? kept : undefined, cut: kept.length < images.length };
+  };
+  const out = [...history];
+  for (let i = out.length - 1; i >= 0; i--) {
+    const m = out[i];
+    if (m.results) {
+      const results = [...m.results];
+      for (let j = results.length - 1; j >= 0; j--) {
+        if (!results[j].images) continue;
+        const { images, cut } = take(results[j].images);
+        results[j] = { ...results[j], images, output: cut ? `${results[j].output}\n${note}` : results[j].output };
+      }
+      out[i] = { ...m, results };
+    } else if (m.images) {
+      const { images, cut } = take(m.images);
+      out[i] = { ...m, images, text: cut ? [m.text, note].filter(Boolean).join('\n\n') : m.text };
+    }
+  }
+  return out;
+}
+
 export class Harness {
   #settings = structuredClone(EMPTY);
   #chats = new Map();
@@ -64,6 +93,8 @@ export class Harness {
   #unsaved = new Set();
   #saving = Promise.resolve();
   #chatSaves = new Map();
+  /** How many pictures a model takes in one request, once its service has said so. */
+  #pictureLimits = new Map();
 
   /** lock: { available(), encrypt(text), decrypt(text) }. emit(event) tells the window what happened. */
   constructor({ dataDir, lock, emit = () => {}, fetch = globalThis.fetch, presets = PROVIDERS, open, shrink, watchBalances = false }) {
@@ -698,10 +729,18 @@ export class Harness {
         if (maxSteps && step >= maxSteps) throw pause(`Paused after ${step} steps. Send "continue" to go on, or change the limit under Settings, Tools on your computer.`);
         live = { text: '', thinking: '' };
         this.emit({ type: 'thinking', chat: id });
-        const r = await provider.turn({
-          model, effort, signal, system, history: await this.#history(c, model, pictures, claude), tools: model.tools ? c.tools : [],
+        const key = `${pick.provider}/${model.id}`;
+        const turn = async () => provider.turn({
+          model, effort, signal, system, history: newestPictures(await this.#history(c, model, pictures, claude), this.#pictureLimits.get(key)), tools: model.tools ? c.tools : [],
           onText: (t) => { live.text += t; this.emit({ type: 'text', chat: id, text: t }); },
           onThinking: (t) => { live.thinking += t; this.emit({ type: 'reasoning', chat: id, text: t }); },
+        });
+        const r = await turn().catch((err) => {
+          // Some models take only a few pictures, and only say how many when they get more.
+          const most = err.status === 400 && Number(/(?:maximum of|at most|up to) (\d+) image/i.exec(err.message)?.[1]);
+          if (!most || most >= (this.#pictureLimits.get(key) ?? Infinity)) throw err;
+          this.#pictureLimits.set(key, most);
+          return turn();
         });
         c.usage.input += r.usage.input;
         c.usage.output += r.usage.output;

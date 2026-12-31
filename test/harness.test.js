@@ -493,6 +493,26 @@ test('only the newest pictures go along, but Claude keeps getting the same first
   }
 });
 
+test('a model that takes fewer pictures gets the newest ones, without an error', async (t) => {
+  const tooMany = { error: 'This request includes 11 image inputs. A maximum of 10 image inputs is allowed per request. Reduce the number of images and try again.' };
+  const look = { calls: [['view_picture', { path: 'shot.png' }], ['read_file', { path: 'a.txt' }]] };
+  const { h, id, seen, events, folder } = await setup(t, [{ text: 'ok' }, ...Array(5).fill(look), tooMany, { text: 'ok' }, { text: 'still fine' }]);
+  const count = (i) => JSON.stringify(seen.at(i).body).split('iVBOR').length - 1;
+  await fs.writeFile(path.join(folder, 'shot.png'), Buffer.from(PNG, 'base64'));
+  await h.setModel('nanogpt', 'cloud', { images: true });
+  // Six attached and five the model opens make eleven.
+  await h.send(id, 'these', { ...NANO, images: Array.from({ length: 6 }, (_, n) => ({ name: `${n}.png`, data: PNG })) });
+  await h.send(id, 'and look', NANO);
+  assert.deepEqual([count(-2), count(-1)], [11, 10]);
+  assert.match(JSON.stringify(seen.at(-1).body), /takes at most 10 at a time/);
+  // The next request is right the first time.
+  const asked = seen.length;
+  await h.send(id, 'more', NANO);
+  assert.deepEqual([seen.length - asked, count(-1)], [1, 10]);
+  assert.deepEqual(events.filter((e) => e.type === 'error'), []);
+  assert.equal(h.chat(id).messages.at(-1).text, 'still fine');
+});
+
 test('the end of a job says how it ended', async (t) => {
   const { h, id, events } = await setup(t, [{ text: 'ok' }, { error: 'broken' }, { hang: ' ' }]);
   const ended = () => events.filter((e) => e.type === 'done').at(-1);

@@ -1,5 +1,9 @@
 # What's new
 
+## 1.2.2
+
+- A chat with many pictures no longer stops with an error such as "A maximum of 10 image inputs is allowed per request". The app now sends only as many of the newest pictures as the model accepts, and chats that were stuck work again.
+
 ## 1.2.1
 
 - Settings, About now shows the copyright and license.

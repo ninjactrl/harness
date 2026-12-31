@@ -39,7 +39,7 @@ In a chat with a folder, a model can save an attached file into the project, aft
 
 ## Pictures in a project
 
-A model that can see images can open PNG and JPEG files in the project folder, such as a design or a screenshot of the app it is building. Pictures from MCP servers, such as a web browser's screenshots, reach it too. Claude gets up to 70 of these in one chat. Other models get the newest 12 and can open older ones again.
+A model that can see images can open PNG and JPEG files in the project folder, such as a design or a screenshot of the app it is building. Pictures from MCP servers, such as a web browser's screenshots, reach it too. Claude gets up to 70 of these in one chat. Other models get the newest 12 and can open older ones again. Some models take fewer in one go. The app then sends only the newest ones they accept.
 
 ## A guide for a project
 
