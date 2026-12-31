@@ -1,9 +1,11 @@
 # What's new
 
-## Unreleased
+## 1.2.1
 
+- Settings, About now shows the copyright and license.
 - On Windows, saving a chat could fail when two things were saved at the same moment, for example when you queued a message while a model was working. It no longer does.
 - NinjaCtrl Harness now has a license, GPLv3.
+- New versions are for Windows only. 1.2.0 was the last one for Linux.
 
 ## 1.2.0
 

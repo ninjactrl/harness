@@ -957,6 +957,7 @@ async function drawUpdates() {
   }[u.status];
   const wait = ['checking', 'downloading'].includes(u.status);
   box.replaceChildren(...[el('h3', { textContent: 'NinjaCtrl Harness' }), el('p', { className: 'status', textContent: `Version ${u.current}` }),
+    el('p', { textContent: 'Copyright © 2026 NinjaCtrl. Licensed under GPLv3.' }),
     say && el('p', { className: u.status === 'error' ? 'warn' : '', role: 'status', textContent: say }),
     el('div', { className: 'row' }, u.status === 'ready' ? el('button', { className: 'primary', textContent: 'Restart to update', onclick: restart }) : el('button', { className: 'quiet', textContent: 'Check for updates', disabled: wait, onclick: attempt(() => call('updateCheck')) })),
     u.version && u.notes && el('div', {}, el('h3', { textContent: `What's new in ${u.version}` }), el('p', { className: 'notes', textContent: u.notes })),

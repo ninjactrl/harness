@@ -273,6 +273,7 @@ async function phoneSettings(p) {
   for (const [i, name] of ['Services', 'Models', 'Rules', 'Tools', 'Notifications', 'About'].entries()) {
     await tab(name);
     await p.waitForTimeout(400);
+    if (name === 'About') await p.getByText('Copyright © 2026 NinjaCtrl. Licensed under GPLv3.', { exact: true }).waitFor();
     for (const width of [320, 390]) {
       await p.setViewportSize({ width, height: size.height });
       if (shots) await p.screenshot({ path: path.join(shots, `${44 + i}-phone-${name.toLowerCase()}-${width}.png`) });
@@ -351,7 +352,18 @@ async function toolsAndModels() {
   await page.setViewportSize({ width: 1180, height: 780 });
   await page.getByRole('button', { name: 'About', exact: true }).click();
   await page.getByText(/^Version \d/).waitFor();
+  await page.getByText('Copyright © 2026 NinjaCtrl. Licensed under GPLv3.', { exact: true }).waitFor();
   await shot('25-about');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await shot('25-about-dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 780 });
+    await page.waitForTimeout(300);
+    await shot(`25-about-${width}`);
+    assert.ok(await page.evaluate(() => ['settings', 'settings-body'].every((id) => { const x = document.getElementById(id); return x.scrollWidth <= x.clientWidth; })), `About fits at ${width}`);
+  }
+  await page.setViewportSize({ width: 1180, height: 780 });
   await page.getByRole('button', { name: 'GitHub', exact: true }).click();
   await page.getByRole('heading', { name: 'GitHub', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Sign in with GitHub' }).click();
