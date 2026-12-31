@@ -527,7 +527,7 @@ $('composer').onsubmit = attempt(async (e) => {
   await refresh();
   $('title').textContent = state.chats.find((c) => c.id === chatId)?.title ?? '';
 });
-$('input').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('composer').requestSubmit(); } };
+$('input').onkeydown = (e) => { if (e.key === 'Enter' && state.settings.enterSends && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('composer').requestSubmit(); } };
 $('stop').onclick = attempt(() => call('stop', chatId));
 $('mode').onchange = attempt(async () => {
   const mode = $('mode').value;
@@ -848,8 +848,13 @@ function toolsPage(redo) {
     state.settings.showSteps = shown.checked;
     document.querySelectorAll('.steps').forEach((d) => { d.open = shown.checked; });
   }) });
+  const enter = el('input', { type: 'checkbox', checked: state.settings.enterSends, onchange: attempt(async () => {
+    await call('set', { enterSends: enter.checked });
+    state.settings.enterSends = enter.checked;
+  }) });
   const fill = (label, command) => el('button', { type: 'button', className: 'quiet', textContent: label, onclick: () => { text.value = command; text.focus(); } });
   const general = [
+    el('section', {}, el('h3', { textContent: 'Sending messages' }), el('p', { textContent: 'When this is off, Enter starts a new line and only the Send button sends. When it is on, Shift+Enter starts a new line.' }), el('label', { className: 'choice' }, enter, 'Press Enter to send')),
     el('section', {}, el('h3', { textContent: 'Steps' }), el('p', { textContent: 'Chats show what the model says and fold its steps into one line, which you can open.' }), el('label', { className: 'choice' }, shown, 'Always show every step')),
     el('section', {}, el('h3', { textContent: 'Long jobs' }), el('p', { textContent: 'A job runs until it is done, and pauses if the model keeps repeating the same step. A limit also keeps down what a paid model can cost.' }), limit),
     state.allowed.length > 0 && el('section', {}, el('h3', { textContent: 'Always allowed' }), el('p', { textContent: 'These run without asking.' }),

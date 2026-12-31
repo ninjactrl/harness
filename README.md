@@ -126,6 +126,8 @@ The first time, the model adds a workflow, tests, a `CHANGELOG.md` and an `AGENT
 
 While a job runs, you see what the model says and one line for what it is doing now. Its steps fold into a line such as "Changed 3 files, ran 4 commands". Click it to see each step, or to undo a change. To always see every step, turn on **Always show every step** under Settings, Tools.
 
+Press **Send** to send a message. Enter starts a new line. To send with Enter instead, turn on **Press Enter to send** under **Settings**, **Tools**; Shift+Enter then starts a new line.
+
 You can keep typing. **Queue** puts your message in line, and it goes in when the current answer is done. **Send now** beside a waiting message cuts the current step short, a running command included, and sends it straight away. **Stop** ends the job and leaves waiting messages unsent.
 
 Jobs run until they are done. The app pauses one when the model keeps repeating the same step with the same result. To also pause after 100, 250 or 500 steps, for example to limit what a paid model can cost, use **Settings**, **Tools**, **Long jobs**.

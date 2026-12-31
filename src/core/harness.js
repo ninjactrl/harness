@@ -39,7 +39,7 @@ const RECENT = 20;
 const SEEN = { claude: 70, claudeBytes: 18e6, others: 12 };
 /** Settings a person can change for one model, as their name and what the model list calls them. */
 const LIMITS = ['context', 'maxOutput'];
-const EMPTY = { keys: {}, urls: {}, custom: [], models: {}, shown: {}, mcp: [], allowed: [], ollamaContext: 32768, mode: 'ask', effort: 'medium', model: null, autoUpdate: true, showSteps: false, releases: [], maxSteps: 0, github: null, repoFolder: null, rules: '', rulesPhone: null, lowBalance: 5, balancePhone: true, lowTold: [] };
+const EMPTY = { keys: {}, urls: {}, custom: [], models: {}, shown: {}, mcp: [], allowed: [], ollamaContext: 32768, mode: 'ask', effort: 'medium', model: null, autoUpdate: true, showSteps: false, enterSends: false, releases: [], maxSteps: 0, github: null, repoFolder: null, rules: '', rulesPhone: null, lowBalance: 5, balancePhone: true, lowTold: [] };
 /** Rules go along with every message, so they can't be endless. */
 const MAX_RULES = 20_000;
 
@@ -195,12 +195,12 @@ export class Harness {
 
   /** What the window may see. Keys never leave this class. */
   state() {
-    const { keys, mode, effort, model, ollamaContext, autoUpdate, maxSteps, showSteps, rules, rulesPhone, lowBalance, balancePhone } = this.#settings;
+    const { keys, mode, effort, model, ollamaContext, autoUpdate, maxSteps, showSteps, enterSends, rules, rulesPhone, lowBalance, balancePhone } = this.#settings;
     return {
       providers: this.#all().map((p) => ({ ...p, hasKey: Boolean(keys[p.id]), billing: BILLING[p.id] })),
       balances: this.balances.state(),
       system: process.platform,
-      settings: { mode, effort, model, ollamaContext, autoUpdate, maxSteps, showSteps, rules, rulesPhone, lowBalance, balancePhone },
+      settings: { mode, effort, model, ollamaContext, autoUpdate, maxSteps, showSteps, enterSends, rules, rulesPhone, lowBalance, balancePhone },
       chats: [...this.#chats.values()].sort((a, b) => b.updated - a.updated).map(({ id, title, updated, folder }) => ({ id, title, updated, folder, running: this.#running.has(id) })),
       plugins: this.#plugins.map(({ name, file, error, tools }) => ({ name, file, error, tools: tools?.map((t) => t.name) ?? [] })),
       mcp: this.mcp.state(),
@@ -231,10 +231,11 @@ export class Harness {
     if (changes.model?.provider && changes.model?.id) s.model = { provider: String(changes.model.provider), id: String(changes.model.id) };
     if ([0, 100, 250, 500].includes(changes.maxSteps)) s.maxSteps = changes.maxSteps;
     if (typeof changes.showSteps === 'boolean') s.showSteps = changes.showSteps;
+    if (typeof changes.enterSends === 'boolean') s.enterSends = changes.enterSends;
     if (typeof changes.autoUpdate === 'boolean') s.autoUpdate = changes.autoUpdate;
     if (Number.isInteger(changes.ollamaContext) && changes.ollamaContext >= 2048) s.ollamaContext = changes.ollamaContext;
     await this.#saveSettings();
-    if (phone) this.emit({ type: 'settings' });
+    if (phone || typeof changes.enterSends === 'boolean') this.emit({ type: 'settings' });
   }
 
   async setKey(id, key) {

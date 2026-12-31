@@ -262,6 +262,10 @@ async function phoneSettings(p) {
   await tab('Tools');
   await p.getByRole('button', { name: 'Turn off: Demo' }).click();
   await p.getByRole('button', { name: 'Turn on: Demo' }).waitFor();
+  // The computer turned this on. The phone turns it off again, and the computer hears it.
+  assert.equal(await p.getByLabel('Press Enter to send').isChecked(), true);
+  await p.getByLabel('Press Enter to send').uncheck();
+  await page.waitForFunction(async () => !(await window.harness.call('state')).value.settings.enterSends);
   await tab('Notifications');
   await p.getByLabel('Send notifications to this phone').check();
   await p.getByRole('button', { name: 'Send a test' }).click();
@@ -379,6 +383,20 @@ async function toolsAndModels() {
   await page.locator('.dot.on').waitFor({ timeout: 60000 });
   await page.locator('#servers summary').click();
   await shot('21-tools');
+  const enter = page.getByLabel('Press Enter to send');
+  assert.equal(await enter.isChecked(), false);
+  await enter.scrollIntoViewIfNeeded();
+  await shot('60-enter');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await shot('61-enter-dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.waitForTimeout(300);
+  await enter.scrollIntoViewIfNeeded();
+  await shot('62-enter-320');
+  assert.ok(await page.evaluate(() => ['settings', 'settings-body'].every((id) => { const x = document.getElementById(id); return x.scrollWidth <= x.clientWidth; })), 'Sending fits at 320');
+  await page.setViewportSize({ width: 1180, height: 780 });
+  await enter.check();
   await page.locator('#settings [data-close]').click();
   await page.getByRole('button', { name: 'New chat without files' }).click();
   await page.locator('#model').click();
@@ -477,8 +495,15 @@ try {
   await page.getByRole('button', { name: /^qwen3-coder/ }).click();
   // Text typed while the list is still open goes nowhere.
   await page.locator('#models').waitFor({ state: 'hidden' });
-  await page.getByLabel('Message').fill('Fix the spelling mistake on my page');
-  await page.keyboard.press('Enter');
+  const message = page.getByLabel('Message');
+  await message.fill('Two lines');
+  await message.press('Enter');
+  await message.press('Shift+Enter');
+  await page.waitForTimeout(300);
+  assert.equal(await message.inputValue(), 'Two lines\n\n');
+  assert.equal(asked.length, 0, 'Enter sent nothing');
+  await message.fill('Fix the spelling mistake on my page');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   await page.getByText('Make this change?').waitFor();
   await shot('4-question');
   assert.match(await fs.readFile(path.join(folder, 'index.html'), 'utf8'), /Welcom to/);
@@ -538,7 +563,7 @@ try {
   await page.locator('#models').waitFor({ state: 'hidden' });
   await page.getByLabel('Message').fill('What is in this picture?');
   await shot('8-attached');
-  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   await page.getByText('It is a green square.').waitFor();
   await page.waitForFunction(() => document.querySelector('.pics img')?.naturalWidth === 1568);
   await shot('9-image');

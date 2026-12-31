@@ -138,10 +138,11 @@ test('a phone can change the safe settings, and the computer hears about changed
   assert.equal((await state()).mcp[0].on, false);
   await harness.set({ rules: 'From the computer.' });
   assert.equal(harness.state().settings.rulesPhone, null);
-  await call('set', { rules: 'From the phone.', maxSteps: 100, showSteps: true, autoUpdate: false, ollamaContext: 65536, rulesSeen: true });
+  await call('set', { rules: 'From the phone.', maxSteps: 100, showSteps: true, enterSends: true, autoUpdate: false, ollamaContext: 65536, rulesSeen: true });
   const { rules, maxSteps, showSteps, autoUpdate, ollamaContext, rulesPhone } = harness.state().settings;
   assert.deepEqual([rules, maxSteps, showSteps, autoUpdate, ollamaContext, rulesPhone.seen], ['From the phone.', 100, true, false, 65536, false]);
   assert.equal((await state()).settings.rules, 'From the phone.');
+  assert.equal((await state()).settings.enterSends, true);
   await harness.set({ rulesSeen: true });
   assert.equal(harness.state().settings.rulesPhone.seen, true);
   for (const name of ['mcpAdd', 'mcpRemove', 'mcpTool', 'mcpSignIn', 'reloadPlugins', 'githubSignIn', 'githubSignOut', 'phoneNotify', 'phoneRemove', 'repoFolder']) assert.match((await call(name, 'x')).json().error, /only be done at the computer/, name);

@@ -1,5 +1,10 @@
 # What's new
 
+## 1.3.0
+
+- Enter now starts a new line instead of sending your message. Press **Send** to send it.
+- To send with Enter as before, turn on **Press Enter to send** under **Settings**, **Tools**. The choice counts on your computer and your phone.
+
 ## 1.2.2
 
 - A chat with many pictures no longer stops with an error such as "A maximum of 10 image inputs is allowed per request". The app now sends only as many of the newest pictures as the model accepts, and chats that were stuck work again.

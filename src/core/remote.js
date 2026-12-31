@@ -43,7 +43,7 @@ export function phoneCalls(harness, updates = () => null) {
       const mcp = s.mcp.map(({ id, name, on, status, tools }) => ({ id, name, on, status, tools: tools.filter((t) => t.on).length }));
       return { remote: true, system: s.system, folders: folders(), settings, chats: s.chats, plugins: [], mcp, allowed: s.allowed, balances: s.settings.balancePhone ? s.balances : {}, github: s.github, providers: s.providers.map(({ id, name, type, needsKey, hasKey }) => ({ id, name, type, needsKey, hasKey })) };
     },
-    set: ({ model, effort, mode, rules, maxSteps, showSteps, autoUpdate, ollamaContext, lowBalance }) => harness.set({ model, effort, mode: safe(mode), rules, maxSteps, showSteps, autoUpdate, ollamaContext, lowBalance }, true),
+    set: ({ model, effort, mode, rules, maxSteps, showSteps, enterSends, autoUpdate, ollamaContext, lowBalance }) => harness.set({ model, effort, mode: safe(mode), rules, maxSteps, showSteps, enterSends, autoUpdate, ollamaContext, lowBalance }, true),
     checkBalance: (id, asked) => (harness.state().settings.balancePhone ? harness.checkBalance(id, asked) : {}),
     showModel: (provider, id, on) => harness.showModel(provider, id, on),
     askAgain: (tool) => harness.askAgain(tool),

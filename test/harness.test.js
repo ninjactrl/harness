@@ -513,6 +513,16 @@ test('a model that takes fewer pictures gets the newest ones, without an error',
   assert.equal(h.chat(id).messages.at(-1).text, 'still fine');
 });
 
+test('Enter sends only for someone who turned that on, and both screens hear about it', async (t) => {
+  const { h, events, options } = await setup(t, []);
+  assert.equal(h.state().settings.enterSends, false);
+  await h.set({ enterSends: true });
+  assert.equal(events.at(-1).type, 'settings');
+  const again = new Harness(options);
+  await again.start();
+  assert.equal(again.state().settings.enterSends, true);
+});
+
 test('the end of a job says how it ended', async (t) => {
   const { h, id, events } = await setup(t, [{ text: 'ok' }, { error: 'broken' }, { hang: ' ' }]);
   const ended = () => events.filter((e) => e.type === 'done').at(-1);
