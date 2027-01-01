@@ -1,6 +1,7 @@
 // On Windows: installs the public 0.4.0, saves a key and a chat, installs this version over it, then lets the app update itself.
 // node test/update.mjs dist dist-next
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { existsSync, promises as fs, readFileSync } from 'node:fs';
@@ -44,7 +45,14 @@ async function check(page) {
 }
 
 const old = path.resolve('old-setup.exe');
-await fs.writeFile(old, Buffer.from(await (await fetch('https://github.com/ninjactrl/harness/releases/download/v0.4.0/NinjaCtrl-Harness-Setup.exe')).arrayBuffer()));
+// A download can fail or arrive cut off. Only the file that was really published is run.
+for (let i = 1; ; i++) {
+  const res = await fetch('https://github.com/ninjactrl/harness/releases/download/v0.4.0/NinjaCtrl-Harness-Setup.exe').catch((err) => ({ ok: false, status: err.message }));
+  const data = res.ok ? Buffer.from(await res.arrayBuffer().catch(() => new ArrayBuffer(0))) : Buffer.alloc(0);
+  if (createHash('sha256').update(data).digest('hex') === '6817f25f75f9524ebf151d1d27b752df172501bd3361e827882cc587ea67a491') { await fs.writeFile(old, data); break; }
+  assert.ok(i < 4, `0.4.0 could not be downloaded whole: ${res.status}, ${data.length} bytes`);
+  await new Promise((r) => setTimeout(r, 5000 * i));
+}
 run(old, '/S');
 await wait('0.4.0 to install', () => installed().startsWith('0.4.0'));
 await withApp(async (page) => {
