@@ -1,5 +1,10 @@
 # What's new
 
+## 1.6.0
+
+- Long chats and jobs with Claude models now cost less, also through NanoGPT and OpenRouter. The app lets Claude reuse what it was just sent when another request is likely to follow within 5 minutes. Answers are not affected.
+- With your own Claude key, a single question no longer pays extra to be saved.
+
 ## 1.5.0
 
 - Rename a chat with the pencil beside it.

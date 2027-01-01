@@ -138,6 +138,8 @@ Below an answer, the chat says what that request cost and what the chat has cost
 
 To rename a chat, press the pencil beside it.
 
+Claude can reuse what it was sent a few minutes ago at about a tenth of the price, which changes nothing about its answers. Saving it costs about a quarter more, so the app asks for it when another request is likely within 5 minutes: in a chat with a folder, from the second step of a job, or when you reply quickly. This works with Claude, and with Claude models on NanoGPT and OpenRouter. Models your NanoGPT subscription includes are left as they are. Other models are not changed.
+
 ## Undo a job
 
 When a job changed files in your project, a line below it says how many. **Undo job** puts them all back to how they were before the job, including what commands changed, deleted or made. **Bring it back** reverses that. If files changed again after the job, the app names them and asks first.

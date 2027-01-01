@@ -52,6 +52,9 @@ async function writeJson(file, data) {
   await fs.rename(tmp, file);
 }
 
+/** How long Claude keeps what it saved. Each use starts the time again. */
+const CACHE_LASTS = 5 * 60_000;
+
 /** The history with no more than the newest `most` pictures in it, and a line where older ones were. */
 function newestPictures(history, most) {
   if (!most) return history;
@@ -752,6 +755,9 @@ export class Harness {
       let available = new Map(this.#tools(c).map((t) => [t.name, t]));
 
       const recent = [];
+      // Saving a request for reuse costs extra, so it is only asked for when another one is likely to follow soon:
+      // a job in a folder takes several steps, and someone who just replied is likely to reply again.
+      const quick = Date.now() - (c.answered ?? 0) < CACHE_LASTS;
       const pause = (why) => Object.assign(new Error(why), { paused: true });
       for (let step = 0; ; step++) {
         const { maxSteps } = this.#settings;
@@ -760,7 +766,7 @@ export class Harness {
         this.emit({ type: 'thinking', chat: id });
         const key = `${pick.provider}/${model.id}`;
         const turn = async () => provider.turn({
-          model, effort, signal, system, history: newestPictures(await this.#history(c, model, pictures, claude), this.#pictureLimits.get(key)), tools: model.tools ? c.tools : [],
+          model, effort, signal, system, cache: Boolean(c.folder) || quick || step > 0, history: newestPictures(await this.#history(c, model, pictures, claude), this.#pictureLimits.get(key)), tools: model.tools ? c.tools : [],
           onText: (t) => { live.text += t; this.emit({ type: 'text', chat: id, text: t }); },
           onThinking: (t) => { live.thinking += t; this.emit({ type: 'reasoning', chat: id, text: t }); },
         });
@@ -773,6 +779,7 @@ export class Harness {
           return turn();
         });
         asking = false;
+        c.answered = Date.now();
         // Models on this computer cost nothing. Others that don't say make the total a minimum.
         const cost = r.usage.cost;
         const unpriced = cost === undefined && !['ollama', 'lmstudio'].includes(pick.provider);

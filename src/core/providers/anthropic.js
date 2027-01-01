@@ -59,14 +59,14 @@ export function anthropicProvider({ key, baseURL }) {
       return list;
     },
 
-    async turn({ model, system, tools, history, effort, signal, onText, onThinking }) {
+    async turn({ model, system, tools, history, effort, cache, signal, onText, onThinking }) {
       const fallback = HAS_FALLBACK.test(model.id);
       const params = {
         model: model.id,
         max_tokens: Math.min(model.maxOutput ?? 16000, 64000),
         system,
         messages: toMessages(history),
-        cache_control: { type: 'ephemeral' },
+        ...(cache && { cache_control: { type: 'ephemeral' } }),
         ...(tools.length && {
           tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema, eager_input_streaming: true })),
         }),

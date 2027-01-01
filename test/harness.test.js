@@ -8,6 +8,7 @@ import { Harness } from '../src/core/harness.js';
 import { TOOLS, locate, problem, runCommand } from '../src/core/tools.js';
 import { echoable, toMessages as toClaude } from '../src/core/providers/anthropic.js';
 import { fit } from '../src/core/providers/http.js';
+import { openaiProvider } from '../src/core/providers/openai.js';
 
 const tool = (n) => TOOLS.find((t) => t.name === n);
 const tmp = () => fs.mkdtemp(path.join(os.tmpdir(), 'harness-'));
@@ -562,6 +563,45 @@ test('a chat keeps the name the person gave it, also before its first message', 
   await again.start();
   assert.equal(again.chat(id).title, 'My shop');
   await assert.rejects(h.renameChat(id, '   '), /Type a name/);
+});
+
+test('Claude is asked to cache only when another request is likely to follow soon', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000_000 });
+  const step = { calls: [['read_file', { path: 'a.txt' }]] };
+  const ok = { text: 'ok' };
+  const { h, id, seen, folder } = await setup(t, [ok, ok, ok, step, ok, ok]);
+  const cached = () => seen.splice(0).map((r) => Boolean(r.body.cache_control));
+  const plain = await h.createChat();
+  // A first question without files, then a quick reply, then one after a long break.
+  await h.send(plain, 'a', CLAUDE);
+  assert.deepEqual(cached(), [false]);
+  t.mock.timers.tick(60_000);
+  await h.send(plain, 'b', CLAUDE);
+  assert.deepEqual(cached(), [true]);
+  t.mock.timers.tick(6 * 60_000);
+  await h.send(plain, 'c', CLAUDE);
+  assert.deepEqual(cached(), [false]);
+  // A question that turns into a job is cached from its next step.
+  t.mock.timers.tick(6 * 60_000);
+  await h.send(plain, 'd', CLAUDE);
+  assert.deepEqual(cached(), [false, true]);
+  // A chat with a folder from the start.
+  assert.ok(folder);
+  await h.send(id, 'e', CLAUDE);
+  assert.deepEqual(cached(), [true]);
+});
+
+test('NanoGPT and OpenRouter are asked in their own way, for Claude only and never out of a subscription', async () => {
+  const sent = async (service, model, cache = true) => {
+    let body;
+    const fetch = async (url, o) => { body = JSON.parse(o.body); return new Response('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'); };
+    await openaiProvider({ id: service, name: service, baseURL: 'https://x.test/v1', fetch }).turn({ model, system: 's', tools: [], history: [{ role: 'user', text: 'hi' }], cache, onText() {}, onThinking() {} });
+    return [body.prompt_caching, body.cache_control];
+  };
+  const claude = { id: 'anthropic/claude-sonnet-5.6' };
+  assert.deepEqual(await sent('nanogpt', claude), [{ enabled: true, cut_after_message_index: 1 }, undefined]);
+  assert.deepEqual(await sent('openrouter', claude), [undefined, { type: 'ephemeral' }]);
+  for (const none of [['nanogpt', claude, false], ['nanogpt', { ...claude, subscription: true }], ['nanogpt', { id: 'qwen/qwen4' }], ['openrouter', { id: 'openai/gpt-5' }], ['lmstudio', claude]]) assert.deepEqual(await sent(...none), [undefined, undefined], none[0]);
 });
 
 test('the end of a job says how it ended', async (t) => {

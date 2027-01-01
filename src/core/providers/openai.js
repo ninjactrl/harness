@@ -29,6 +29,15 @@ export function toMessages(system, history, keepReasoning) {
   return out;
 }
 
+/** Claude only caches when asked. NanoGPT and OpenRouter each have their own way of asking. */
+function caching(id, model, messages) {
+  if (!/(^|\/)claude-|^~?anthropic\//.test(model.id)) return {};
+  if (id === 'openrouter') return { cache_control: { type: 'ephemeral' } };
+  // On NanoGPT, asking is paid for by the request, which would take a model out of the person's subscription.
+  if (id === 'nanogpt' && !model.subscription) return { prompt_caching: { enabled: true, cut_after_message_index: messages.length - 1 } };
+  return {};
+}
+
 /** NanoGPT, OpenAI, OpenRouter, DeepSeek, LM Studio and anything else that speaks the same language. */
 export function openaiProvider({ id, name, baseURL, key, fetch }) {
   const base = baseURL.replace(/\/+$/, '');
@@ -46,16 +55,19 @@ export function openaiProvider({ id, name, baseURL, key, fetch }) {
         tools: m.capabilities?.tool_calling !== false && (!m.supported_parameters || m.supported_parameters.includes('tools')),
         images: Boolean(m.capabilities?.vision ?? (m.architecture?.input_modalities?.includes('image') || (id === 'openai' && OPENAI_SEES.test(m.id)))),
         efforts: [],
+        ...(m.subscription?.included && { subscription: true }),
       })).sort((a, b) => a.name.localeCompare(b.name));
     },
 
-    async turn({ model, system, tools, history, signal, onText, onThinking }) {
+    async turn({ model, system, tools, history, cache, signal, onText, onThinking }) {
       const budget = ((model.context ?? 128000) * 0.8 - 4000) * 3 - system.length;
+      const messages = toMessages(system, fit(history, budget), id === 'deepseek');
       const res = await request(fetch, `${base}/chat/completions`, {
         key, name, signal,
         body: {
           model: model.id,
-          messages: toMessages(system, fit(history, budget), id === 'deepseek'),
+          messages,
+          ...(cache && caching(id, model, messages)),
           stream: true,
           stream_options: { include_usage: true },
           ...(model.maxOutput && { [id === 'openai' ? 'max_completion_tokens' : 'max_tokens']: model.maxOutput }),
