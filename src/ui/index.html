@@ -59,6 +59,10 @@
   <p id="repo-status" role="status"></p>
   <div id="repo-list"></div>
 </dialog>
+<dialog id="rename" aria-labelledby="rename-title">
+  <div class="bar"><h2 id="rename-title">Rename chat</h2><button class="quiet" data-close>Close</button></div>
+  <form class="row"><input id="new-name" maxlength="100" aria-label="Chat name" autocomplete="off"><button class="primary">Save name</button></form>
+</dialog>
 <dialog id="folders" aria-labelledby="folders-title">
   <div class="bar"><h2 id="folders-title">Pick a folder</h2><button class="quiet" data-close>Close</button></div>
   <div id="folder-list"></div>

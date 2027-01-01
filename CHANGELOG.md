@@ -1,5 +1,11 @@
 # What's new
 
+## 1.5.0
+
+- Rename a chat with the pencil beside it.
+- **New chat in a repository** now brings the newest files from GitHub, also for a repository you opened before. Work that never reached GitHub is set aside, not deleted, and the chat tells you where.
+- Each request now shows what it cost, and what the chat has cost so far. This works with NanoGPT, OpenRouter and Claude.
+
 ## 1.4.0
 
 - **Test and release on GitHub** now starts on when you open a repository with **New chat in a repository**. Models then publish finished changes by themselves. Commands still wait for your OK unless you chose full access.

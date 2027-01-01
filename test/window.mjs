@@ -63,6 +63,9 @@ const pushPhone = fakePhone('https://fcm.googleapis.com/fcm/send/test-phone');
 const hub = http.createServer(async (req, res) => {
   // And it plays OpenRouter, for the balance.
   if (req.url === '/api/v1/credits') return res.end(JSON.stringify({ data: { total_credits: 20, total_usage: 7.6 } }));
+  // And its models, whose answers say what they cost.
+  if (req.url === '/api/v1/models') return res.end(JSON.stringify({ data: [{ id: 'some/model' }] }));
+  if (req.url === '/api/v1/chat/completions') { res.setHeader('content-type', 'text/event-stream'); return res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: 'Hello there.' }, finish_reason: 'stop' }], usage: { prompt_tokens: 900, completion_tokens: 40, cost: 0.0123 } })}\n\ndata: [DONE]\n\n`); }
   // The same stand-in takes the notifications for the phone.
   if (req.url === '/fcm/send/test-phone') { const parts = []; for await (const c of req) parts.push(c); pushed.push(pushPhone.open(Buffer.concat(parts))); res.statusCode = 201; return res.end(); } res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(req.headers.authorization.endsWith('octo') ? [{ full_name: 'octo/website', private: false, pushed_at: '2026-01-02' }, { full_name: 'octo/a-repository-with-quite-a-long-name', private: true, pushed_at: '2026-01-01' }] : [{ full_name: 'second/shop', private: true, pushed_at: '2026-01-03' }])); });
 await new Promise((r) => hub.listen(0, '127.0.0.1', r));
@@ -546,11 +549,19 @@ try {
   assert.equal(await fs.readFile(path.join(folder, 'index.html'), 'utf8'), 'my own work');
   await fs.writeFile(path.join(folder, 'index.html'), '<h1>Welcome to the shop</h1>\n<p>Open 9 to 5</p>\n');
 
+  // A chat can be renamed, and keeps the name after a restart.
+  await page.getByRole('button', { name: 'Rename Fix the spelling mistake on my page' }).click();
+  await shot('64-rename');
+  await page.getByLabel('Chat name').fill('Shop heading');
+  await page.getByRole('button', { name: 'Save name' }).click();
+  await page.waitForFunction(() => document.getElementById('title').textContent === 'Shop heading');
+
   await app.close();
   app = await _electron.launch(options);
   page = await app.firstWindow();
   watch();
   await page.getByRole('heading', { name: 'Fixed' }).waitFor();
+  assert.equal(await page.locator('#title').textContent(), 'Shop heading');
   await page.getByText('Changed 1 file, ran 1 command').click();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await page.getByText('Undone', { exact: true }).waitFor();
@@ -595,6 +606,22 @@ try {
     await use({ provider: 'openrouter', id: 'some/model' });
     await page.locator('#usage').getByText('$12.40 left').waitFor();
     await shot('58-balance-in-chat');
+    await page.getByRole('button', { name: 'New chat without files' }).click();
+    await page.getByLabel('Message').fill('Say hello');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await page.getByText('This request cost $0.012. This chat so far: $0.012.').waitFor();
+    await page.locator('#usage').getByText('$0.012 this chat').waitFor();
+    await shot('65-cost');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await shot('66-cost-dark');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.setViewportSize({ width: 320, height: 780 });
+    await page.waitForTimeout(400);
+    await shot('67-cost-320');
+    await page.setViewportSize({ width: 1180, height: 780 });
+    page.once('dialog', (d) => d.accept());
+    await page.getByRole('button', { name: 'Delete Say hello' }).click();
+    await page.getByRole('button', { name: 'Delete Say hello' }).waitFor({ state: 'detached' });
     await page.emulateMedia({ colorScheme: 'dark' });
     await shot('59-balance-dark');
     await page.emulateMedia({ colorScheme: 'light' });

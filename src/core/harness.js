@@ -154,8 +154,16 @@ export class Harness {
    */
   async openRepo(repo, account = null, patience = 25_000) {
     const key = `${repo} ${account}`;
-    const job = this.#repos.get(key) ?? this.github.open(repo, account, this.repoFolder).then(async (folder) => {
+    const notes = [];
+    // Files are never changed under a job that is still working on them.
+    const busy = (folder) => [...this.#running.values()].some((r) => r.folder && path.resolve(r.folder) === path.resolve(folder));
+    const job = this.#repos.get(key) ?? this.github.open(repo, account, this.repoFolder, { notes, busy }).then(async (folder) => {
       const id = await this.createChat({ folder });
+      if (notes.length) {
+        const c = this.#chats.get(id);
+        c.notice = notes.join(' ');
+        await this.#saveChat(c);
+      }
       // A chat opened this way tests and releases from the start, unless the person turned that off for the repository.
       const { repo: name, on } = this.#releases(this.#chats.get(id));
       if (name && !on && !this.#settings.releasesOff.includes(name.toLowerCase())) await this.setReleases(id, true);
@@ -458,6 +466,18 @@ export class Harness {
     await this.#saveChat(c);
   }
 
+  /** Gives a chat the name the person chose. */
+  async renameChat(id, title) {
+    const c = this.#chats.get(id);
+    if (!c) throw new Error('That chat no longer exists.');
+    const name = String(title).replace(/\s+/g, ' ').trim().slice(0, 100);
+    if (!name) throw new Error('Type a name first.');
+    Object.assign(c, { title: name, named: true });
+    // Renaming isn't working in it, so it keeps its place in the list.
+    await this.#saveChat(c, false);
+    this.emit({ type: 'renamed', chat: id, title: name });
+  }
+
   async deleteChat(id) {
     const c = this.#chats.get(id);
     for (const i of (c?.queue ?? []).flatMap((q) => q.images)) await fs.rm(this.#imageFile(i.id), { force: true });
@@ -474,9 +494,9 @@ export class Harness {
     if (c?.messages.some((m) => m.save)) this.#cleanSaves();
   }
 
-  async #saveChat(c) {
+  async #saveChat(c, touch = true) {
     if (!this.#chats.has(c.id)) return;
-    c.updated = Date.now();
+    if (touch) c.updated = Date.now();
     // One at a time: Windows refuses to swap in a file while another save is doing the same.
     const job = (this.#chatSaves.get(c.id) ?? Promise.resolve()).catch(() => {}).then(() => { if (this.#chats.has(c.id)) return writeJson(path.join(this.dataDir, 'chats', `${c.id}.json`), c); });
     this.#chatSaves.set(c.id, job);
@@ -529,7 +549,7 @@ export class Harness {
       this.#running.delete(id);
       // After Stop or an error, waiting messages stay where they are until the person sends them.
       const next = run.next ? c.queue?.find((q) => q.id === run.next) : finished && c.queue?.[0];
-      this.emit({ type: 'done', chat: id, ended: run.ended, more: Boolean(next) });
+      this.emit({ type: 'done', chat: id, ended: run.ended, more: Boolean(next), ...(run.cost !== undefined && { cost: { request: run.cost, requestPartial: Boolean(run.unpriced), chat: c.usage.cost, chatPartial: Boolean(c.usage.partial) } }) });
       if (this.watchBalances) this.balances.after(model.provider);
       if (next) this.#deliver(c, next, run.mode);
     });
@@ -696,6 +716,7 @@ export class Harness {
     const id = c.id;
     let provider;
     let live = { text: '', thinking: '' };
+    let asking = false;
     try {
       const find = async () => {
         provider = this.#provider(pick.provider);
@@ -715,10 +736,10 @@ export class Harness {
       signal.throwIfAborted();
       if (missing.length) this.emit({ type: 'note', chat: id, text: `Not connected, so not used here: ${missing.map((m) => `${m.name} (${{ starting: 'still starting', node: 'still getting Node.js', signin: 'needs you to sign in' }[m.status] ?? 'see Settings, Tools'})`).join(', ')}.` });
       this.#prepare(c);
-      if (!c.messages.length) c.title = text.trim().split('\n')[0].slice(0, 60) || files[0]?.name.slice(0, 60) || 'Image';
+      if (!c.messages.length && !c.named) c.title = text.trim().split('\n')[0].slice(0, 60) || files[0]?.name.slice(0, 60) || 'Image';
       if (item) await this.#setQueue(c, c.queue.filter((q) => q !== item));
       run.item = null;
-      const note = this.#undoNote(c);
+      const note = [this.#undoNote(c), !c.messages.length && c.notice && `[From the app: ${c.notice}]`].filter(Boolean).join('\n');
       run.message = { role: 'user', text, ...(note && { note }), ...(attached.length && { images: attached }), ...(files.length && { files }) };
       await this.#add(c, run.message);
       this.files.sent(files);
@@ -743,6 +764,7 @@ export class Harness {
           onText: (t) => { live.text += t; this.emit({ type: 'text', chat: id, text: t }); },
           onThinking: (t) => { live.thinking += t; this.emit({ type: 'reasoning', chat: id, text: t }); },
         });
+        asking = true;
         const r = await turn().catch((err) => {
           // Some models take only a few pictures, and only say how many when they get more.
           const most = err.status === 400 && Number(/(?:maximum of|at most|up to) (\d+) image/i.exec(err.message)?.[1]);
@@ -750,10 +772,17 @@ export class Harness {
           this.#pictureLimits.set(key, most);
           return turn();
         });
+        asking = false;
+        // Models on this computer cost nothing. Others that don't say make the total a minimum.
+        const cost = r.usage.cost;
+        const unpriced = cost === undefined && !['ollama', 'lmstudio'].includes(pick.provider);
+        if (c.usage.cost === undefined && cost !== undefined && c.usage.input + c.usage.output > 0) c.usage.partial = true;
         c.usage.input += r.usage.input;
         c.usage.output += r.usage.output;
+        if (cost !== undefined) { c.usage.cost = (c.usage.cost ?? 0) + cost; run.cost = (run.cost ?? 0) + cost; }
+        if (unpriced) { c.usage.partial = true; run.unpriced = true; }
         this.emit({ type: 'usage', chat: id, usage: { ...c.usage } });
-        const message = { role: 'assistant', text: r.text, thinking: live.thinking || undefined, model: model.name, servedBy: r.servedBy, calls: r.calls.length ? r.calls : undefined, raw: r.raw };
+        const message = { role: 'assistant', cost, ...(unpriced && { unpriced }), text: r.text, thinking: live.thinking || undefined, model: model.name, servedBy: r.servedBy, calls: r.calls.length ? r.calls : undefined, raw: r.raw };
         if (r.stop === 'refusal') { message.omit = true; message.calls = undefined; }
         live = { text: '', thinking: '' };
         await this.#add(c, message);
@@ -786,7 +815,10 @@ export class Harness {
         }
       }
     } catch (err) {
-      if (live.text) await this.#add(c, { role: 'assistant', text: live.text, model: pick.id, stopped: true });
+      // An answer that was cut off may be billed, but its price never arrives.
+      const unpriced = asking && (signal.aborted || Boolean(live.text || live.thinking)) && !['ollama', 'lmstudio'].includes(pick.provider);
+      if (unpriced) { c.usage.partial = true; run.unpriced = true; }
+      if (live.text) await this.#add(c, { role: 'assistant', text: live.text, model: pick.id, stopped: true, ...(unpriced && { unpriced }) });
       await this.#saveChat(c);
       run.ended = signal.aborted ? 'stopped' : err.paused ? 'paused' : 'error';
       const message = signal.aborted ? 'Stopped.' : provider?.explain(err) ?? err.message;

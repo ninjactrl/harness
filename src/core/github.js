@@ -209,12 +209,16 @@ export class GitHub {
   }
 
   /** The folder of a repository inside base, downloaded the first time. It remembers its account, so several can be worked on side by side. */
-  async open(repo, account, base) {
+  async open(repo, account, base, { notes = [], busy = () => false } = {}) {
     const name = /^(?:https:\/\/github\.com\/)?([\w-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(String(repo).trim());
     if (!name || /^\.+$/.test(name[2])) throw new Error('Type a repository like owner/name.');
     const [, owner, short] = name;
     const folder = path.join(base, owner, short);
-    if (await fs.stat(path.join(folder, '.git')).catch(() => null)) return folder;
+    if (await fs.stat(path.join(folder, '.git')).catch(() => null)) {
+      const note = busy(folder) ? 'A chat is still working in this folder, so its files were not updated from GitHub.' : await this.#latest(folder, account);
+      if (note) notes.push(note);
+      return folder;
+    }
     const files = await fs.readdir(folder).catch(() => []);
     if (files.length) throw new Error(`${folder} already has other files in it. Move them, or pick another place under Settings, GitHub.`);
     const git = await this.git();
@@ -233,6 +237,48 @@ export class GitHub {
     await fs.rmdir(folder).catch(() => {});
     await fs.rename(path.join(parent, part), folder);
     return folder;
+  }
+
+  /**
+   * Brings a folder that was downloaded before up to the newest files of the main branch on GitHub.
+   * Work that never reached GitHub is moved aside, never thrown away. Returns what the person should know, or null.
+   */
+  async #latest(folder, account) {
+    const git = await this.git().catch(() => null);
+    const old = (why) => `The files could not be updated from GitHub, so this is the copy from last time. ${why}`;
+    if (!git) return old(NO_GIT);
+    const as = this.#s.accounts.includes(account) ? account : await this.#accountOf(git, folder);
+    const run = (args, minutes = 2) => this.#run(git, args, { cwd: folder, env: this.#login(as), minutes });
+    const why = (r) => r.problem.split('\n').filter((l) => /^(fatal|error)/i.test(l)).at(-1) ?? 'Git stopped.';
+    const fetched = await run(['fetch', '--prune', 'origin'], 10);
+    if (fetched.code !== 0) return old(why(fetched));
+    await run(['remote', 'set-head', 'origin', '--auto']);
+    const target = (await run(['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])).out;
+    // A repository with nothing in it yet has nothing to update to.
+    if (!target.startsWith('origin/')) return null;
+    const branch = target.slice('origin/'.length);
+    for (const half of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'rebase-merge', 'rebase-apply']) {
+      if (await fs.stat(path.join(folder, '.git', half)).catch(() => null)) return old('A merge or rebase in it was never finished. Ask a model to finish or cancel it.');
+    }
+    const kept = [];
+    const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 17);
+    const detached = (await run(['symbolic-ref', '-q', 'HEAD'])).code !== 0;
+    // Commits that are nowhere on GitHub, on the branch that is about to move or on no branch at all.
+    for (const [ref, end] of [[`refs/heads/${branch}`, ''], ...(detached ? [['HEAD', '-loose']] : [])]) {
+      if (!(Number((await run(['rev-list', '--count', ref, '--not', '--remotes'])).out) > 0)) continue;
+      const name = `harness-backup/${stamp}${end}`;
+      const saved = await run(['branch', name, ref]);
+      if (saved.code !== 0) return old(why(saved));
+      kept.push(`commits that weren't on GitHub are in the branch ${name}`);
+    }
+    if ((await run(['status', '--porcelain'])).out) {
+      const stashed = await run(['-c', 'user.name=NinjaCtrl Harness', '-c', 'user.email=harness@localhost', 'stash', 'push', '--include-untracked', '-m', 'Set aside by NinjaCtrl Harness before updating']);
+      if (stashed.code !== 0) return old(why(stashed));
+      kept.push('changes that weren\'t committed are in git stash');
+    }
+    const moved = await run(['checkout', '--no-overwrite-ignore', '-B', branch, target]);
+    if (moved.code !== 0) return old(why(moved));
+    return kept.length ? `Updated to the latest files on GitHub. Nothing was thrown away: ${kept.join(', and ')}.` : null;
   }
 
   /** Which account a folder belongs to: the one it was downloaded with, its owner on GitHub, or the chosen one. */

@@ -69,6 +69,9 @@ export function openaiProvider({ id, name, baseURL, key, fetch }) {
       let ended = false;
       let usage = { input: 0, output: 0 };
       const parts = [];
+      // Only these two say what a request cost, in dollars.
+      const priced = id === 'nanogpt' || id === 'openrouter';
+      let cost;
       for await (const line of lines(res)) {
         if (!line.startsWith('data:')) continue;
         const data = line.slice(5).trim();
@@ -77,6 +80,11 @@ export function openaiProvider({ id, name, baseURL, key, fetch }) {
         try { j = JSON.parse(data); } catch { continue; }
         if (j.error) throw new ProviderError(`${name}: ${j.error.message ?? JSON.stringify(j.error)}`);
         if (j.usage) usage = { input: j.usage.prompt_tokens ?? 0, output: j.usage.completion_tokens ?? 0 };
+        if (priced) {
+          const bill = j.x_nanogpt_pricing;
+          const dollars = (amount, currency) => (typeof amount === 'number' && amount >= 0 && (currency ?? 'USD') === 'USD' ? amount : undefined);
+          cost = dollars(bill?.amount, bill?.currency) ?? dollars(j.usage?.cost, j.usage?.currency) ?? cost;
+        }
         const choice = j.choices?.[0];
         if (!choice) continue;
         const d = choice.delta ?? {};
@@ -101,7 +109,7 @@ export function openaiProvider({ id, name, baseURL, key, fetch }) {
         return { id: /^[\w-]{1,64}$/.test(p.id) ? p.id : `call_${randomUUID().slice(0, 12)}`, name: p.name, input };
       });
       return {
-        text, calls, usage,
+        text, calls, usage: { ...usage, cost },
         raw: reasoning ? { type: 'openai', reasoning } : undefined,
         stop: finish === 'length' ? 'length' : finish === 'content_filter' ? 'refusal' : calls.length ? 'tools' : 'end',
       };

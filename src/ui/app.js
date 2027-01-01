@@ -44,6 +44,7 @@ async function refresh() {
     el('button', { className: 'chat', title: c.folder ?? 'No folder', onclick: attempt(() => openChat(c.id)) },
       el('span', { textContent: c.title }),
       el('small', { textContent: [c.folder ? folderName(c.folder) : 'No files', c.running && 'working'].filter(Boolean).join(', ') })),
+    el('button', { className: 'remove', title: 'Rename chat', ariaLabel: `Rename ${c.title}`, textContent: '✎', onclick: () => renameChat(c) }),
     el('button', { className: 'remove', title: 'Delete chat', ariaLabel: `Delete ${c.title}`, textContent: '×', onclick: attempt(() => removeChat(c)) }))));
   $('new-repo').hidden = !state.github;
   $('rules-note').hidden = !state.settings.rulesPhone || state.settings.rulesPhone.seen;
@@ -77,6 +78,19 @@ function showModel() {
   $('model').title = full;
   $('effort-box').hidden = m?.provider !== 'claude';
 }
+
+let renaming = null;
+function renameChat(c) {
+  renaming = c.id;
+  $('new-name').value = c.title;
+  $('rename').showModal();
+  $('new-name').select();
+}
+$('rename').querySelector('form').onsubmit = attempt(async (e) => {
+  e.preventDefault();
+  await call('renameChat', renaming, $('new-name').value);
+  $('rename').close();
+});
 
 async function removeChat(c) {
   if (!confirm(`Delete "${c.title}"? Its messages can't be brought back. Your files stay as they are.`)) return;
@@ -113,18 +127,36 @@ async function openChat(id) {
   drawReleases();
   showUsage();
   if (!chat.messages.length) log.append(el('div', { className: 'empty' }, el('p', { textContent: chat.folder ? `Ready to work in ${folderName(chat.folder)}. Changes and commands wait for your OK unless you choose otherwise below.` : 'Ask anything. To let the model work on files and run commands, open a folder. You can do that now or later in this chat.' })));
+  if (chat.notice) log.prepend(el('p', { className: 'note', textContent: chat.notice }));
   let save = null;
+  // What each request cost, and the chat up to then.
+  let sum = { request: undefined, requestPartial: false, chat: 0, chatPartial: Boolean(chat.usage.partial) };
+  const endRequest = () => {
+    if (save) jobLine(save);
+    costLine(sum);
+    sum = { ...sum, request: undefined, requestPartial: false };
+  };
   for (const m of chat.messages) {
-    if (m.role === 'user') { if (save) jobLine(save); save = m.save; }
+    if (m.role === 'user') { endRequest(); save = m.save; }
+    if (m.cost !== undefined) { sum.request = (sum.request ?? 0) + m.cost; sum.chat += m.cost; }
+    if (m.unpriced) sum.requestPartial = true;
     addMessage(m);
   }
-  if (save && !chat.running) jobLine(save);
+  if (!chat.running) endRequest();
   for (const e of chat.waiting) showAsk(e);
   setRunning(chat.running);
   log.scrollTop = log.scrollHeight;
   await refresh();
   showUsage();
   checkBalance();
+}
+
+/** Dollars, with enough places that a cheap request isn't shown as free. */
+const money = (n) => (n === 0 ? '$0.00' : n < 0.0001 ? 'under $0.0001' : `$${n.toFixed(n < 0.01 ? 4 : n < 1 ? 3 : 2)}`);
+const spent = (n, partial) => `${partial ? 'at least ' : ''}${money(n)}`;
+function costLine(c) {
+  if (c?.request === undefined) return;
+  put(el('p', { className: 'cost', textContent: `This request cost ${spent(c.request, c.requestPartial)}. This chat so far: ${spent(c.chat, c.chatPartial)}.` }));
 }
 
 /** The switch above a chat in a GitHub repository. */
@@ -165,6 +197,7 @@ function showUsage() {
   const b = state.balances[id];
   $('usage').replaceChildren(...[
     u.input + u.output > 0 && el('span', { textContent: `${short(u.input)} tokens in, ${short(u.output)} out` }),
+    u.cost !== undefined && el('span', { textContent: `${spent(u.cost, u.partial)} this chat` }),
     b?.text && el('span', { className: b.low ? 'balance low' : 'balance', title: `${state.providers.find((p) => p.id === id)?.name}, checked at ${clock(b.at)}`, textContent: b.text }),
   ].filter(Boolean));
 }
@@ -475,6 +508,7 @@ function paint() {
 
 window.harness.onEvent((e) => {
   if (e.type === 'phone') { if (e.error) toast(e.error); if ($('settings').open) drawPhone(); return; }
+  if (e.type === 'renamed') { if (e.chat === chatId && chat) { chat.title = e.title; $('title').textContent = e.title; } attempt(refresh)(); return; }
   if (e.type === 'releases') { if (chat && chat.releases?.repo?.toLowerCase() === e.repo.toLowerCase()) { chat.releases = { repo: chat.releases.repo, on: e.on }; drawReleases(); } return; }
   if (e.type === 'balance') { attempt(async () => { await refresh(); drawBalances(); })(); return; }
   if (e.type === 'lowBalance') { toast(`${e.name} is running low: ${e.text}.`); return; }
@@ -504,7 +538,7 @@ window.harness.onEvent((e) => {
   else if (e.type === 'answered') { const c = cards.get(e.call); unlift(c); if (e.yes && c) c.querySelector('em').textContent = 'Running'; drawNow(); }
   else if (e.type === 'result') showResult(e.result);
   else if (e.type === 'note' || e.type === 'error') { if (e.type === 'error') { live?.node.remove(); live = null; } steps = null; put(el('p', { className: e.type, textContent: e.text })); }
-  else if (e.type === 'done') { live?.node.remove(); setRunning(false); call('chat', chatId).then((c) => { chat = c; $('title').textContent = c.title; showUsage(); }); }
+  else if (e.type === 'done') { live?.node.remove(); setRunning(false); costLine(e.cost); call('chat', chatId).then((c) => { chat = c; $('title').textContent = c.title; showUsage(); }); }
 });
 
 // ---- composer

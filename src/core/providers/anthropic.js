@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { claudeCost } from '../prices.js';
 
 // On a refusal, these models can hand the request to another Claude model inside the same call.
 const HAS_FALLBACK = /^claude-(opus-5|sonnet-5-[56]|fable-5)/;
@@ -96,6 +97,7 @@ export function anthropicProvider({ key, baseURL }) {
       const usage = {
         input: message.usage.input_tokens + (message.usage.cache_read_input_tokens ?? 0) + (message.usage.cache_creation_input_tokens ?? 0),
         output: message.usage.output_tokens,
+        cost: claudeCost(message.model, message.usage),
       };
       const text = content.filter((b) => b.type === 'text').map((b) => b.text).join('');
       if (message.stop_reason === 'refusal') {

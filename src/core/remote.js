@@ -67,6 +67,7 @@ export function phoneCalls(harness, updates = () => null) {
     githubRepos: () => harness.github.repos(),
     openRepo: (repo, account) => harness.openRepo(repo, account),
     deleteChat: (id) => harness.deleteChat(id),
+    renameChat: (id, title) => harness.renameChat(id, title),
     send: (id, text, { model, mode, effort, images, files }) => { harness.send(id, String(text), { model, mode: safe(mode), effort, images, files }); },
     queue: (id, text, { model, effort, images, files }) => harness.queue(id, String(text), { model, effort, images, files }),
     sendNow: (id, item) => { harness.sendNow(id, item); },

@@ -44,6 +44,7 @@ const calls = {
   setReleases: (id, on) => harness.setReleases(id, on),
   createChat: (options) => harness.createChat(options),
   deleteChat: (id) => harness.deleteChat(id),
+  renameChat: (id, title) => harness.renameChat(id, title),
   // The answer arrives as events, so the window doesn't wait for it here.
   send: (id, text, options) => { harness.send(id, text, options); },
   queue: (id, text, options) => harness.queue(id, text, options),

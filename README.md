@@ -105,7 +105,7 @@ The app can give itself a web address on your own domain, through a [Cloudflare 
 
 Under **Settings**, **GitHub**, press **Sign in with GitHub** and approve it in your browser. If Git on your computer already uses GitHub, you are signed in from the start. With several accounts, a repository uses the one it was downloaded with, or the one that owns it. The account you pick is for everything else.
 
-In a chat with a folder, a model can then push, open pull requests, make releases, and start and follow GitHub Actions. These are commands, so the app asks first unless you chose full access. **New chat in a repository** lists the repositories of all your accounts. Pick one and it opens in a new chat, downloaded the first time into the `Harness` folder in your user folder, which you can change. Chats run side by side, so you can work on several at once. This works from your phone too.
+In a chat with a folder, a model can then push, open pull requests, make releases, and start and follow GitHub Actions. These are commands, so the app asks first unless you chose full access. **New chat in a repository** lists the repositories of all your accounts. Pick one and it opens in a new chat, downloaded the first time into the `Harness` folder in your user folder, which you can change. Opening it again brings the newest files of its main branch from GitHub. Commits and changes there that never reached GitHub are moved aside into a `harness-backup` branch or `git stash`, and the chat says so. Chats run side by side, so you can work on several at once. This works from your phone too.
 
 Signing in uses [Git Credential Manager](https://github.com/git-ecosystem/git-credential-manager), which comes with Git for Windows and keeps the sign-in in Windows Credential Manager. Signing out here also signs out other programs that use Git. Only commands that use GitHub's `gh` are given the key, and it is removed from what the model sees. A model with full access can still do anything your account can, so choose that with care.
 
@@ -131,6 +131,12 @@ Press **Send** to send a message. Enter starts a new line. To send with Enter in
 You can keep typing. **Queue** puts your message in line, and it goes in when the current answer is done. **Send now** beside a waiting message cuts the current step short, a running command included, and sends it straight away. **Stop** ends the job and leaves waiting messages unsent.
 
 Jobs run until they are done. The app pauses one when the model keeps repeating the same step with the same result. To also pause after 100, 250 or 500 steps, for example to limit what a paid model can cost, use **Settings**, **Tools**, **Long jobs**.
+
+## What a request costs
+
+Below an answer, the chat says what that request cost and what the chat has cost so far. The total is also at the top right on the computer. NanoGPT and OpenRouter report the cost themselves. For Claude, the app works it out from the published prices. Other services don't say, and models on your own computer cost nothing. A total says **at least** when part of the chat has no price, such as messages from before version 1.5.0 or a stopped answer. Your service's own bill is what counts.
+
+To rename a chat, press the pencil beside it.
 
 ## Undo a job
 

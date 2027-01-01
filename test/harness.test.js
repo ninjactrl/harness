@@ -47,7 +47,7 @@ async function fake(t, replies) {
         ev({ choices: [{ delta: { tool_calls: [{ index, function: { arguments: s.slice(5) } }] } }] });
       });
       ev({ choices: [{ delta: {}, finish_reason: r.calls ? 'tool_calls' : 'stop' }] });
-      ev({ choices: [], usage: { prompt_tokens: 5, completion_tokens: 7 } });
+      ev({ choices: [], usage: { prompt_tokens: 5, completion_tokens: 7, ...(r.cost !== undefined && { cost: r.cost }) }, ...(r.bill && { x_nanogpt_pricing: r.bill }) });
       return res.end('data: [DONE]\n\n');
     }
     res.setHeader('content-type', 'text/event-stream');
@@ -100,7 +100,9 @@ for (const [name, pick] of [['Claude', CLAUDE], ['Ollama', OLLAMA], ['NanoGPT', 
     assert.equal(await fs.readFile(path.join(folder, 'a.txt'), 'utf8'), 'one\r\nthree\r\n');
     const chat = h.chat(id);
     assert.equal(chat.messages.at(-1).text, 'Done.');
-    assert.deepEqual(chat.usage, { input: 10, output: 14 });
+    // Claude's cost comes from its price list. The others here didn't say, so their total is marked as incomplete.
+    const cost = pick === CLAUDE ? { cost: (10 * 4 + 14 * 20) / 1e6 } : pick === NANO ? { partial: true } : {};
+    assert.deepEqual(chat.usage, { input: 10, output: 14, ...cost });
     assert.match(JSON.stringify(seen[1].body.messages.at(-1)), /File changed/);
     await h.undo(id, chat.messages[2].results[0].undo);
     assert.equal(await fs.readFile(path.join(folder, 'a.txt'), 'utf8'), 'one\r\ntwo\r\n');
@@ -521,6 +523,45 @@ test('Enter sends only for someone who turned that on, and both screens hear abo
   const again = new Harness(options);
   await again.start();
   assert.equal(again.state().settings.enterSends, true);
+});
+
+test('each request says what it cost, and the chat keeps a total', async (t) => {
+  const { h, id, events, options } = await setup(t, [
+    { calls: [['read_file', { path: 'a.txt' }]], cost: 0.002 }, { text: 'ok', bill: { amount: 0.003, currency: 'USD' } },
+    { text: 'priced', cost: 0.01 }, { text: 'no price' }, { text: 'from Claude' },
+  ]);
+  const done = () => events.filter((e) => e.type === 'done').at(-1).cost;
+  const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
+  await h.send(id, 'a', NANO);
+  close(done().request, 0.005);
+  close(done().chat, 0.005);
+  await h.send(id, 'b', NANO);
+  close(done().request, 0.01);
+  close(done().chat, 0.015);
+  assert.equal(done().chatPartial, false);
+  // A request without a price makes the total a minimum.
+  await h.send(id, 'c', NANO);
+  assert.equal(done(), undefined);
+  assert.equal(h.chat(id).usage.partial, true);
+  // Claude reports tokens, so the price comes from its list.
+  await h.send(id, 'd', CLAUDE);
+  close(done().request, (5 * 4 + 7 * 20) / 1e6);
+  const again = new Harness(options);
+  await again.start();
+  close(again.chat(id).usage.cost, 0.015 + (5 * 4 + 7 * 20) / 1e6);
+});
+
+test('a chat keeps the name the person gave it, also before its first message', async (t) => {
+  const { h, id, events, options } = await setup(t, [{ text: 'ok' }]);
+  const before = h.state().chats[0].updated;
+  await h.renameChat(id, '  My   shop ');
+  assert.deepEqual(events.at(-1), { type: 'renamed', chat: id, title: 'My shop' });
+  assert.equal(h.state().chats[0].updated, before);
+  await h.send(id, 'first message', NANO);
+  const again = new Harness(options);
+  await again.start();
+  assert.equal(again.chat(id).title, 'My shop');
+  await assert.rejects(h.renameChat(id, '   '), /Type a name/);
 });
 
 test('the end of a job says how it ended', async (t) => {

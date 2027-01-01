@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { GitHub } from '../src/core/github.js';
 import { Harness } from '../src/core/harness.js';
@@ -147,6 +147,69 @@ test('a model can ask to sign in, which always asks first', async (t) => {
   await h.send(id, 'push it', { model: { provider: 'nano', id: 'cloud' }, mode: 'full' });
   assert.equal(events.filter((e) => e.type === 'ask').length, 1);
   assert.match(h.chat(id).messages[2].results[0].output, /Signed in to GitHub as octo/);
+});
+
+test('opening a repository again brings the newest files, and keeps work that never reached GitHub', async (t) => {
+  noKey(t);
+  const base = await tmp();
+  const remote = await tmp();
+  const other = await tmp();
+  const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', '-c', 'core.autocrlf=false', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const write = (dir, name, text) => fs.writeFile(path.join(dir, name), text);
+  const text = async (dir, name) => (await fs.readFile(path.join(dir, name), 'utf8')).replaceAll('\r', '');
+  git(remote, 'init', '--quiet', '--bare', '--initial-branch=main');
+  git(other, 'clone', '--quiet', remote, '.');
+  await write(other, 'a.txt', 'one\n');
+  git(other, 'add', '-A');
+  git(other, 'commit', '--quiet', '-m', 'first');
+  git(other, 'push', '--quiet', 'origin', 'HEAD:main');
+  const folder = path.join(base, 'octo', 'app');
+  await fs.mkdir(folder, { recursive: true });
+  git(folder, 'clone', '--quiet', remote, '.');
+  // The app and this test have to agree on line endings.
+  git(folder, 'config', 'core.autocrlf', 'false');
+  // Work that stayed here: a commit, a change and a new file. Meanwhile GitHub moved on.
+  await write(folder, 'mine.txt', 'committed\n');
+  git(folder, 'add', '-A');
+  git(folder, 'commit', '--quiet', '-m', 'only here');
+  await write(folder, 'a.txt', 'changed here\n');
+  await write(folder, 'new.txt', 'new\n');
+  await write(other, 'a.txt', 'two\n');
+  git(other, 'commit', '--quiet', '-am', 'second');
+  git(other, 'push', '--quiet', 'origin', 'HEAD:main');
+
+  const g = new GitHub({ dataDir: await tmp(), fetch: async () => Response.json([]), node: null, chosen: () => null, choose: async () => {} });
+  const notes = [];
+  assert.equal(await g.open('octo/app', null, base, { notes, busy: () => true }), folder);
+  assert.match(notes.pop(), /still working/);
+  assert.equal(await text(folder, 'a.txt'), 'changed here\n');
+
+  await g.open('octo/app', null, base, { notes });
+  assert.equal(await text(folder, 'a.txt'), 'two\n');
+  assert.equal(git(folder, 'rev-parse', 'HEAD'), git(other, 'rev-parse', 'HEAD'));
+  assert.equal(git(folder, 'status', '--porcelain'), '');
+  const backup = /branch (harness-backup\/\d+)/.exec(notes[0])[1];
+  assert.equal(git(folder, 'show', `${backup}:mine.txt`).trim(), 'committed');
+  // The change and the new file are in the stash. a.txt changed on GitHub too, so putting it back is for the person or a model to decide.
+  assert.deepEqual([git(folder, 'show', 'stash@{0}:a.txt'), git(folder, 'show', 'stash@{0}^3:new.txt')].map((t) => t.trim()), ['changed here', 'new']);
+
+  // Nothing of its own: it just updates. Without GitHub, it opens the old copy and says so.
+  notes.length = 0;
+  await g.open('octo/app', null, base, { notes });
+  assert.deepEqual(notes, []);
+  // A file Git was told to ignore here is not overwritten, even when GitHub now has one by that name.
+  await write(folder, '.git/info/exclude', 'keys.txt\n');
+  await write(folder, 'keys.txt', 'mine\n');
+  await write(other, 'keys.txt', 'theirs\n');
+  git(other, 'add', '-A');
+  git(other, 'commit', '--quiet', '-m', 'third');
+  git(other, 'push', '--quiet', 'origin', 'HEAD:main');
+  await g.open('octo/app', null, base, { notes });
+  assert.match(notes.pop(), /copy from last time/);
+  assert.equal(await text(folder, 'keys.txt'), 'mine\n');
+  await fs.rm(remote, { recursive: true, force: true });
+  await g.open('octo/app', null, base, { notes });
+  assert.match(notes[0], /copy from last time/);
 });
 
 test('without Git, gh or Node.js on the computer, the app gets its own copies and commands use them', { skip: !process.env.REAL_TUNNEL }, async (t) => {
