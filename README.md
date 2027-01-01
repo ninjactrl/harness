@@ -113,7 +113,7 @@ If Git, `gh` or Node.js is missing, the app downloads its own copy when a comman
 
 ## Test and release on GitHub
 
-A chat in a GitHub repository has a switch at the top, **Test and release on GitHub**. It counts for every chat in that repository, with any model, on the computer and on your phone. With it on, a model delivers each change like this:
+A chat in a GitHub repository has a switch at the top, **Test and release on GitHub**. It counts for every chat in that repository, with any model, on the computer and on your phone. It starts on when you open a repository with **New chat in a repository**. Once you turn it off for a repository, it stays off. With it on, a model delivers each change like this:
 
 1. It builds the change, adds a test, tries it on your computer and looks at its own screenshots.
 2. It raises the version, describes the change in `CHANGELOG.md` and pushes it.

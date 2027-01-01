@@ -39,7 +39,7 @@ const RECENT = 20;
 const SEEN = { claude: 70, claudeBytes: 18e6, others: 12 };
 /** Settings a person can change for one model, as their name and what the model list calls them. */
 const LIMITS = ['context', 'maxOutput'];
-const EMPTY = { keys: {}, urls: {}, custom: [], models: {}, shown: {}, mcp: [], allowed: [], ollamaContext: 32768, mode: 'ask', effort: 'medium', model: null, autoUpdate: true, showSteps: false, enterSends: false, releases: [], maxSteps: 0, github: null, repoFolder: null, rules: '', rulesPhone: null, lowBalance: 5, balancePhone: true, lowTold: [] };
+const EMPTY = { keys: {}, urls: {}, custom: [], models: {}, shown: {}, mcp: [], allowed: [], ollamaContext: 32768, mode: 'ask', effort: 'medium', model: null, autoUpdate: true, showSteps: false, enterSends: false, releases: [], releasesOff: [], maxSteps: 0, github: null, repoFolder: null, rules: '', rulesPhone: null, lowBalance: 5, balancePhone: true, lowTold: [] };
 /** Rules go along with every message, so they can't be endless. */
 const MAX_RULES = 20_000;
 
@@ -154,7 +154,13 @@ export class Harness {
    */
   async openRepo(repo, account = null, patience = 25_000) {
     const key = `${repo} ${account}`;
-    const job = this.#repos.get(key) ?? this.github.open(repo, account, this.repoFolder).then((folder) => this.createChat({ folder }));
+    const job = this.#repos.get(key) ?? this.github.open(repo, account, this.repoFolder).then(async (folder) => {
+      const id = await this.createChat({ folder });
+      // A chat opened this way tests and releases from the start, unless the person turned that off for the repository.
+      const { repo: name, on } = this.#releases(this.#chats.get(id));
+      if (name && !on && !this.#settings.releasesOff.includes(name.toLowerCase())) await this.setReleases(id, true);
+      return id;
+    });
     this.#repos.set(key, job);
     job.catch(() => {});
     let timer;
@@ -405,6 +411,7 @@ export class Harness {
     if (!repo) throw new Error('This chat isn\'t in a GitHub repository.');
     const key = repo.toLowerCase();
     this.#settings.releases = [...this.#settings.releases.filter((r) => r !== key), ...(on === true ? [key] : [])];
+    this.#settings.releasesOff = [...this.#settings.releasesOff.filter((r) => r !== key), ...(on === true ? [] : [key])];
     await this.#saveSettings();
     this.emit({ type: 'releases', repo, on: on === true });
   }

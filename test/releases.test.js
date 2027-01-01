@@ -78,6 +78,32 @@ test('the switch counts for one repository, from a phone too, and stays after a 
   assert.equal(await told(one), false);
 });
 
+test('a chat opened from a repository has the switch on, until the person turns it off', async (t) => {
+  const dataDir = await tmp();
+  const options = { dataDir, lock, fetch: async () => Response.json([]) };
+  let h = new Harness(options);
+  t.after(() => h.close());
+  await h.start();
+  // Stands in for downloading the repository.
+  const folder = await repo('https://github.com/Octo/App.git');
+  const plain = await tmp();
+  h.github.open = async (name) => (name === 'octo/app' ? folder : plain);
+  const open = async (name = 'octo/app') => h.chat((await h.openRepo(name)).chat).releases;
+  assert.deepEqual(await open(), { repo: 'Octo/App', on: true });
+  assert.deepEqual(await open('no/remote'), { repo: null, on: false });
+  // A chat started from a folder doesn't turn it on by itself.
+  assert.equal(h.chat(await h.createChat({ folder: await repo('https://github.com/octo/other.git') })).releases.on, false);
+  const id = (await h.openRepo('octo/app')).chat;
+  await h.setReleases(id, false);
+  h.close();
+  h = new Harness(options);
+  await h.start();
+  h.github.open = async () => folder;
+  assert.equal((await open()).on, false, 'a no is remembered');
+  await h.setReleases((await h.openRepo('octo/app')).chat, true);
+  assert.equal((await open()).on, true);
+});
+
 test('the workflow for new projects publishes a new version once, with its notes', async () => {
   const flow = RECIPE.split('.github/workflows/windows.yml:\n\n')[1];
   assert.match(flow, /needs: build/);

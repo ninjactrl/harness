@@ -892,6 +892,8 @@ async function openRepo(name, account) {
     do r = await call('openRepo', name, account); while (r.waiting);
     $('repos').close();
     await openChat(r.chat);
+    // It starts on here, and it publishes, so the person hears it.
+    if (chat.releases?.on) toast(`Test and release on GitHub is on for ${chat.releases.repo}. Turn it off at the top if you don't want that.`);
   } catch (err) { $('repo-status').textContent = err.message; } finally { opening = false; $('repo-list').hidden = false; }
 }
 function drawRepos() {

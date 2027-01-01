@@ -157,8 +157,14 @@ async function phone() {
     await p.locator('#repo-list .pick').click();
     await p.getByText('Ready to work in website').waitFor();
     if (shots) await p.screenshot({ path: path.join(shots, '32-phone-repo.png') });
-    // The switch for releases: a no leaves it off, a yes is saved.
+    // The switch for releases starts on for a repository. Off is saved, a no leaves it off, and a yes is saved.
     const releases = p.getByRole('switch', { name: 'Test and release on GitHub' });
+    await p.getByText('Test and release on GitHub is on for octo/website').waitFor();
+    assert.equal(await releases.isChecked(), true);
+    if (shots) await p.screenshot({ path: path.join(shots, '63-phone-releases-default.png') });
+    await releases.click();
+    await p.getByText('Off for octo/website').waitFor();
+    assert.deepEqual(JSON.parse(await fs.readFile(path.join(data, 'settings.json'), 'utf8')).releases, []);
     p.once('dialog', (d) => d.dismiss());
     await releases.click();
     assert.equal(await releases.isChecked(), false);

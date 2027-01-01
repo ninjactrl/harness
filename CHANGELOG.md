@@ -1,5 +1,11 @@
 # What's new
 
+## 1.4.0
+
+- **Test and release on GitHub** now starts on when you open a repository with **New chat in a repository**. Models then publish finished changes by themselves. Commands still wait for your OK unless you chose full access.
+- Turn the switch off at the top of the chat if you don't want that. It then stays off for that repository.
+- If you turned it off before this version, turn it off once more after you open that repository.
+
 ## 1.3.0
 
 - Enter now starts a new line instead of sending your message. Press **Send** to send it.
