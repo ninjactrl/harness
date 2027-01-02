@@ -146,8 +146,17 @@ async function phone() {
     await p.getByLabel('New folder name').waitFor();
     assert.equal(await p.getByRole('button', { name: 'Choose a folder on this computer' }).isVisible(), false);
     if (shots) await p.screenshot({ path: path.join(shots, '71-phone-folders.png') });
-    await p.locator('#folder-list .pick').click();
-    await p.getByText('Ready to work in').waitFor();
+    // The phone makes a folder, and it appears on the computer.
+    await p.getByLabel('New folder name').fill('From my phone');
+    await p.getByRole('button', { name: 'Make folder' }).click();
+    await p.getByText('Ready to work in From my phone').waitFor();
+    const where = await p.locator('#where').textContent();
+    assert.ok((await fs.stat(where)).isDirectory());
+    if (shots) await p.screenshot({ path: path.join(shots, '72-phone-made-folder.png') });
+    await p.getByRole('button', { name: 'Chats' }).click();
+    await p.getByRole('button', { name: 'New chat in a folder' }).click();
+    await p.locator('#folder-list .pick').filter({ hasText: 'website-' }).click();
+    await p.getByText('Ready to work in website-').waitFor();
     await p.getByLabel('Message').fill('Run a check');
     await p.getByRole('button', { name: 'Send' }).click();
     await p.getByText('Run this command?').waitFor();
