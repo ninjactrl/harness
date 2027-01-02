@@ -64,6 +64,7 @@ export function phoneCalls(harness, updates = () => null) {
       if (folder && !folders().includes(folder)) throw new Error('Open that folder on the computer first.');
       return harness.createChat({ folder });
     },
+    createFolder: (name) => harness.createFolder(name),
     githubRepos: () => harness.github.repos(),
     openRepo: (repo, account) => harness.openRepo(repo, account),
     deleteChat: (id) => harness.deleteChat(id),

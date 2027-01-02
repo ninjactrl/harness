@@ -65,7 +65,12 @@
 </dialog>
 <dialog id="folders" aria-labelledby="folders-title">
   <div class="bar"><h2 id="folders-title">Pick a folder</h2><button class="quiet" data-close>Close</button></div>
-  <div id="folder-list"></div>
+  <div id="folder-body">
+    <form id="make-folder" class="row"><input id="folder-name" maxlength="100" aria-label="New folder name" placeholder="New folder name" autocomplete="off"><button class="primary">Make folder</button></form>
+    <p>It is made where the app keeps repositories, usually the Harness folder in your user folder.</p>
+    <button type="button" id="browse" class="quiet">Choose a folder on this computer</button>
+    <div id="folder-list"></div>
+  </div>
 </dialog>
 <dialog id="settings" aria-labelledby="settings-title">
   <div class="bar"><h2 id="settings-title">Settings</h2><button class="quiet" data-close>Close</button></div>

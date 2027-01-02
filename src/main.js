@@ -43,6 +43,7 @@ const calls = {
   chat: (id) => harness.chat(id),
   setReleases: (id, on) => harness.setReleases(id, on),
   createChat: (options) => harness.createChat(options),
+  createFolder: (name) => harness.createFolder(name),
   deleteChat: (id) => harness.deleteChat(id),
   renameChat: (id, title) => harness.renameChat(id, title),
   // The answer arrives as events, so the window doesn't wait for it here.

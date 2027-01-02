@@ -101,6 +101,10 @@ The app can give itself a web address on your own domain, through a [Cloudflare 
 - The computer must be on, awake and signed in.
 - The app downloads Cloudflare's `cloudflared` program the first time and checks it against a known fingerprint.
 
+## Start a chat in a folder
+
+Press **New chat in a folder**. Type a name and press **Make folder** to start in a new, empty folder, made in the `Harness` folder in your user folder (or wherever you keep repositories). Or pick a folder you used before. On the computer, **Choose a folder on this computer** opens any other folder. A phone can make new folders and pick used ones.
+
 ## GitHub
 
 Under **Settings**, **GitHub**, press **Sign in with GitHub** and approve it in your browser. If Git on your computer already uses GitHub, you are signed in from the start. With several accounts, a repository uses the one it was downloaded with, or the one that owns it. The account you pick is for everything else.

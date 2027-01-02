@@ -604,6 +604,18 @@ test('NanoGPT and OpenRouter are asked in their own way, for Claude only and nev
   for (const none of [['nanogpt', claude, false], ['nanogpt', { ...claude, subscription: true }], ['nanogpt', { id: 'qwen/qwen4' }], ['openrouter', { id: 'openai/gpt-5' }], ['lmstudio', claude]]) assert.deepEqual(await sent(...none), [undefined, undefined], none[0]);
 });
 
+test('a new folder gets a plain name, stays where repositories are kept, and starts a chat', async (t) => {
+  const { h } = await setup(t, []);
+  const base = await tmp();
+  await h.setRepoFolder(base);
+  const id = await h.createFolder('  My new shop ');
+  assert.equal(h.chat(id).folder, path.join(base, 'My new shop'));
+  assert.ok((await fs.stat(h.chat(id).folder)).isDirectory());
+  await assert.rejects(h.createFolder('my new shop'), process.platform === 'win32' ? /already/ : /./);
+  for (const bad of ['', '..', '.', 'a/b', 'a\\b', '../out', 'C:', 'what?', 'end.', 'NUL', 'com1.txt', 'x'.repeat(101)]) await assert.rejects(h.createFolder(bad), /name/, bad);
+  assert.deepEqual(await fs.readdir(base), process.platform === 'win32' ? ['My new shop'] : await fs.readdir(base));
+});
+
 test('the end of a job says how it ended', async (t) => {
   const { h, id, events } = await setup(t, [{ text: 'ok' }, { error: 'broken' }, { hang: ' ' }]);
   const ended = () => events.filter((e) => e.type === 'done').at(-1);

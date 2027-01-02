@@ -1,5 +1,10 @@
 # What's new
 
+## 1.7.0
+
+- **New chat in a folder** can now make the folder for you: type a name and press **Make folder**. This works from your phone too.
+- To open any other folder on the computer, press **Choose a folder on this computer** there.
+
 ## 1.6.0
 
 - Long chats and jobs with Claude models now cost less, also through NanoGPT and OpenRouter. The app lets Claude reuse what it was just sent when another request is likely to follow within 5 minutes. Answers are not affected.

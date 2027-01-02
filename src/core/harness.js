@@ -458,6 +458,18 @@ export class Harness {
     return c.id;
   }
 
+  /** Makes a new folder where repositories are kept, and starts a chat in it. Only a plain name is taken, so it can't land anywhere else. */
+  async createFolder(name) {
+    const plain = String(name).trim();
+    if (!plain) throw new Error('Type a name for the folder.');
+    // Windows can't use these, or quietly changes them.
+    if (plain.length > 100 || /[<>:"/\\|?*\x00-\x1f]|\.$/.test(plain) || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(plain)) throw new Error('That name can\'t be used for a folder. Use letters, numbers, spaces and dashes.');
+    await fs.mkdir(this.repoFolder, { recursive: true });
+    const folder = path.join(this.repoFolder, plain);
+    try { await fs.mkdir(folder); } catch (err) { throw err.code === 'EEXIST' ? new Error(`There is already a folder or file called ${plain}. Pick another name.`) : err; }
+    return this.createChat({ folder });
+  }
+
   /** Gives a chat that started without files a folder to work in. */
   async openFolder(id, folder) {
     const c = this.#chats.get(id);

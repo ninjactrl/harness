@@ -143,6 +143,9 @@ async function phone() {
     await phoneSettings(p);
     await p.getByRole('button', { name: 'Chats' }).click();
     await p.getByRole('button', { name: 'New chat in a folder' }).click();
+    await p.getByLabel('New folder name').waitFor();
+    assert.equal(await p.getByRole('button', { name: 'Choose a folder on this computer' }).isVisible(), false);
+    if (shots) await p.screenshot({ path: path.join(shots, '71-phone-folders.png') });
     await p.locator('#folder-list .pick').click();
     await p.getByText('Ready to work in').waitFor();
     await p.getByLabel('Message').fill('Run a check');
@@ -497,7 +500,29 @@ try {
   await page.locator('#settings [data-close]').click();
 
   await app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ filePaths: [f] }); }, folder);
+  // A new folder can be made right there. It goes where repositories are kept, here a folder for the test.
+  const made = await fs.mkdtemp(path.join(os.tmpdir(), 'made-'));
+  await page.evaluate((f) => window.harness.call('repoFolder', f), made);
   await page.getByRole('button', { name: 'New chat in a folder' }).first().click();
+  await page.getByLabel('New folder name').waitFor();
+  await shot('68-folders');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await shot('69-folders-dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.waitForTimeout(400);
+  await shot('70-folders-320');
+  assert.ok(await page.evaluate(() => ['folders', 'folder-body'].every((id) => { const x = document.getElementById(id); return x.scrollWidth <= x.clientWidth; })), 'Folders fit at 320');
+  await page.setViewportSize({ width: 1180, height: 780 });
+  await page.getByLabel('New folder name').fill('Brand new');
+  await page.getByRole('button', { name: 'Make folder' }).click();
+  await page.getByText('Ready to work in Brand new').waitFor();
+  assert.ok((await fs.stat(path.join(made, 'Brand new'))).isDirectory());
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Delete New chat' }).click();
+  await page.getByRole('button', { name: 'Delete New chat' }).waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'New chat in a folder' }).first().click();
+  await page.getByRole('button', { name: 'Choose a folder on this computer' }).click();
   await page.getByRole('button', { name: 'Pick a model' }).click();
   await page.getByRole('button', { name: /^qwen3-coder/ }).waitFor();
   await shot('3-models');

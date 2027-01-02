@@ -573,14 +573,24 @@ $('mode').onchange = attempt(async () => {
 $('effort').onchange = attempt(() => call('set', { effort: $('effort').value }));
 $('menu').onclick = () => $('menu').setAttribute('aria-expanded', String(document.body.classList.toggle('menu')));
 $('log').addEventListener('click', () => { document.body.classList.remove('menu'); $('menu').setAttribute('aria-expanded', 'false'); });
-/** A phone can't browse the computer's disk, so it picks from folders already used there. */
-async function pickKnownFolder() {
+/** A new folder, or one used before. Only the computer can browse its own disk. */
+async function pickFolder() {
   await refresh();
-  $('folder-list').replaceChildren(...(state.folders.length ? state.folders.map((f) => el('button', { className: 'pick', onclick: attempt(async () => { $('folders').close(); await newChat(f); }) }, el('span', { textContent: folderName(f) }), el('small', { textContent: f })))
-    : [el('p', { textContent: 'Start a chat in a folder on your computer first. It will then be listed here.' })]));
+  const known = [...new Set(state.chats.map((c) => c.folder).filter(Boolean))];
+  $('folder-name').value = '';
+  $('browse').hidden = Boolean(state.remote);
+  $('folder-list').replaceChildren(...known.map((f) => el('button', { className: 'pick', onclick: attempt(async () => { $('folders').close(); await newChat(f); }) }, el('span', { textContent: folderName(f) }), el('small', { textContent: f }))));
   $('folders').showModal();
 }
-$('new-folder').onclick = attempt(async () => { if (state.remote) return pickKnownFolder(); const f = await call('pickFolder'); if (f) await newChat(f); });
+$('make-folder').onsubmit = attempt(async (e) => {
+  e.preventDefault();
+  const id = await call('createFolder', $('folder-name').value);
+  $('folders').close();
+  await openChat(id);
+  $('input').focus();
+});
+$('browse').onclick = attempt(async () => { const f = await call('pickFolder'); if (f) { $('folders').close(); await newChat(f); } });
+$('new-folder').onclick = attempt(pickFolder);
 $('new-plain').onclick = attempt(() => newChat(null));
 
 // ---- images
